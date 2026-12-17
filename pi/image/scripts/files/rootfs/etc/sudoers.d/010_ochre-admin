@@ -1,0 +1,2 @@
+# The admin user has no password (key-only ssh), so sudo cannot ask for one.
+admin ALL=(ALL) NOPASSWD: ALL

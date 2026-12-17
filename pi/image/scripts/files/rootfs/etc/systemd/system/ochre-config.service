@@ -1,0 +1,14 @@
+[Unit]
+Description=Ochre kiosk: apply /boot/firmware/ochre-kiosk.conf
+After=local-fs.target boot-firmware.mount regenerate_ssh_host_keys.service
+RequiresMountsFor=/boot/firmware
+Before=network-pre.target NetworkManager.service avahi-daemon.service ssh.service ochre-kiosk.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ochre-apply-config
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dashboard</title>
+    <link rel="stylesheet" href="/static/core/base.css" />
+    <script>
+      // Watchdog, deliberately tiny and dependency-free. If the module below never starts
+      // (a broken deploy, a syntax the browser lacks), nothing else would ever retry and the
+      // wall would stay blank. Reload whenever the server is answering until it does start.
+      setInterval(function () {
+        if (window.ochreBooted) return;
+        fetch("/api/version", { cache: "no-store" }).then(function (r) {
+          if (r.ok) location.reload();
+        }, function () {});
+      }, 120000);
+    </script>
+    <script type="module" src="/static/core/dashboard.js"></script>
+  </head>
+  <body>
+    <div id="background"></div>
+    <main id="grid"></main>
+    <div id="status" hidden></div>
+  </body>
+</html>

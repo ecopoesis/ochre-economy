@@ -1,0 +1,12 @@
+# CustoPiZer settings (sourced by CustoPiZer's src/config; see
+# https://github.com/OctoPrint/CustoPiZer for the full EDITBASE_ list).
+
+# Raspberry Pi OS Lite 64-bit.
+EDITBASE_ARCH=aarch64
+# Room for Chromium, labwc and their dependencies while customising (MB).
+EDITBASE_IMAGE_ENLARGEROOT=1500
+# Then shrink the root filesystem to its minimum plus this much (MB). The
+# stock first-boot resize grows it to fill the SD card.
+EDITBASE_IMAGE_RESIZEROOT=300
+# Some package maintainer scripts expect /proc.
+EDITBASE_MOUNT_PROC=1

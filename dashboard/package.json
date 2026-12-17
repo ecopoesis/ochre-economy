@@ -1,0 +1,27 @@
+{
+  "name": "ochre-economy-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted wall dashboard: widgets on a page, served to a kiosk browser.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "dev": "node --watch --env-file-if-exists=.env src/main.ts",
+    "test": "node --test 'test/**/*.test.ts'",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@fontsource/varela-round": "5.3.1",
+    "ical.js": "2.2.1",
+    "sharp": "0.35.6",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "7.1.2"
+  }
+}

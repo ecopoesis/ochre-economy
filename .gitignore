@@ -1,0 +1,13 @@
+node_modules/
+.cache/
+.env
+.DS_Store
+.omc/
+.claude/
+dashboard/photos/
+
+# Pi image build output and per-device config (holds the wifi password)
+*.img
+*.img.xz
+*.img.zip
+pi/ochre-kiosk.conf

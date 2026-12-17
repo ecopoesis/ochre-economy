@@ -1,0 +1,81 @@
+#!/bin/bash
+# Turns the display on or off through the compositor, so the monitor sees no
+# signal and goes to sleep.
+#
+#   ochre-screen on|off   force a state (until the next scheduled change)
+#   ochre-screen auto     apply the state the SCREEN_OFF/SCREEN_ON schedule
+#                         wants right now (used by the timers and at kiosk start)
+#   ochre-screen status   show the power state of each output
+#
+# Uses wlopm (wlr-output-power-management), which labwc supports. That powers
+# the output down without removing it from the layout, so Chromium keeps its
+# size and nothing re-arranges when the screen comes back.
+
+set -u -o pipefail
+
+# shellcheck source=../lib/ochre-kiosk/common.sh
+. /usr/local/lib/ochre-kiosk/common.sh
+
+usage() {
+	echo "usage: ochre-screen on|off|auto|status" >&2
+	exit 2
+}
+
+# Runs a Wayland client inside the kiosk session, as the kiosk user.
+in_session() {
+	local uid rt display tries=0
+	if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "$(id -un)" = "$OCHRE_KIOSK_USER" ]; then
+		"$@"
+		return
+	fi
+	uid=$(id -u "$OCHRE_KIOSK_USER") || return 1
+	rt=/run/user/$uid
+	# The kiosk may be (re)starting; wait for its Wayland socket for up to a minute.
+	while :; do
+		display=""
+		if [ -r "$rt/ochre-wayland-display" ]; then
+			display=$(head -n 1 "$rt/ochre-wayland-display")
+		fi
+		case $display in
+		wayland-[0-9A-Za-z_-]*) [ -S "$rt/$display" ] && break ;;
+		esac
+		tries=$((tries + 1))
+		if [ "$tries" -ge 30 ]; then
+			ochre_log "kiosk Wayland session not found in $rt"
+			return 1
+		fi
+		sleep 2
+	done
+	if [ "$(id -u)" -eq "$uid" ]; then
+		XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=$display "$@"
+	else
+		runuser -u "$OCHRE_KIOSK_USER" -- env XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" "$@"
+	fi
+}
+
+set_power() {
+	local state=$1
+	if in_session wlopm "--$state" '*'; then
+		ochre_log "screen $state"
+	else
+		ochre_log "failed to turn screen $state"
+		return 1
+	fi
+}
+
+[ $# -eq 1 ] || usage
+case $1 in
+on | off)
+	set_power "$1"
+	;;
+auto)
+	ochre_parse_config "$OCHRE_STATE_CONF" || true
+	set_power "$(ochre_screen_wanted "${CFG_SCREEN_OFF:-}" "${CFG_SCREEN_ON:-}")"
+	;;
+status)
+	in_session wlopm
+	;;
+*)
+	usage
+	;;
+esac

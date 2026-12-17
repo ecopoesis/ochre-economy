@@ -1,0 +1,7 @@
+[Unit]
+Description=Ochre kiosk: network watchdog
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ochre-netwatch

@@ -1,0 +1,140 @@
+#!/bin/bash
+# Network watchdog, run every two minutes by ochre-netwatch.timer.
+#
+# "Healthy" means the default gateway answers ping, or (for routers that drop
+# ping) the dashboard server answers HTTP. The public internet is never
+# checked, so an ISP outage does not trigger any repair.
+#
+# Each failed check increments a counter in /run. Repairs escalate with it:
+#   2 failures  re-activate the wifi connection
+#   4 failures  toggle the wifi radio
+#   6 failures  restart NetworkManager
+#  10 failures  reboot, but only if the uptime exceeds a backoff that grows
+#               with each consecutive watchdog reboot (20 min, 1 h, 3 h, then
+#               12 h), so a dead router cannot cause a reboot loop.
+# When the network comes back after an outage, the kiosk is restarted so the
+# splash page re-opens the dashboard instead of leaving an error page up.
+
+set -u -o pipefail
+
+# shellcheck source=../lib/ochre-kiosk/common.sh
+. /usr/local/lib/ochre-kiosk/common.sh
+
+RUN_DIR=/run/ochre-kiosk
+LIB_DIR=/var/lib/ochre-kiosk
+FAIL_FILE=$RUN_DIR/netwatch-failures
+REBOOT_FILE=$LIB_DIR/netwatch-reboots
+WIFI_CON=ochre-wifi
+
+read_int() {
+	local v
+	v=$(head -n 1 "$1" 2>/dev/null) || v=0
+	case $v in
+	'' | *[!0-9]*) v=0 ;;
+	esac
+	printf '%d' "$v"
+}
+
+write_int() {
+	printf '%d\n' "$2" >"$1.tmp" && mv -f "$1.tmp" "$1"
+}
+
+wifi_configured() {
+	[ -f "$OCHRE_WIFI_FILE" ]
+}
+
+ethernet_carrier() {
+	local c
+	for c in /sys/class/net/e*/carrier; do
+		[ -r "$c" ] && [ "$(cat "$c" 2>/dev/null)" = 1 ] && return 0
+	done
+	return 1
+}
+
+network_healthy() {
+	local gw
+	gw=$(ip -4 route show default 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "via") { print $(i + 1); exit } }')
+	if [ -n "$gw" ] && ping -n -q -c 3 -W 2 "$gw" >/dev/null 2>&1; then
+		return 0
+	fi
+	ochre_parse_config "$OCHRE_STATE_CONF" || true
+	if [ -n "${CFG_DASHBOARD_URL:-}" ] && curl -sS -o /dev/null --max-time 10 "$CFG_DASHBOARD_URL" 2>/dev/null; then
+		return 0
+	fi
+	return 1
+}
+
+# Uptime (seconds) a watchdog reboot requires, given how many consecutive
+# watchdog reboots have already happened without the network recovering.
+reboot_backoff() {
+	case $1 in
+	0) echo 1200 ;;
+	1) echo 3600 ;;
+	2) echo 10800 ;;
+	*) echo 43200 ;;
+	esac
+}
+
+main() {
+	local failures reboots uptime backoff
+	install -d -m 0755 "$RUN_DIR" "$LIB_DIR" || exit 1
+
+	if ! wifi_configured && ! ethernet_carrier; then
+		ochre_log "no wifi configured and no ethernet link; nothing to watch"
+		write_int "$FAIL_FILE" 0
+		exit 0
+	fi
+
+	failures=$(read_int "$FAIL_FILE")
+	if network_healthy; then
+		if [ "$failures" -ge 2 ]; then
+			ochre_log "network recovered after $failures failed checks; restarting the kiosk"
+			systemctl try-restart ochre-kiosk.service
+		fi
+		write_int "$FAIL_FILE" 0
+		if [ "$(read_int "$REBOOT_FILE")" -ne 0 ]; then
+			write_int "$REBOOT_FILE" 0
+		fi
+		exit 0
+	fi
+
+	failures=$((failures + 1))
+	write_int "$FAIL_FILE" "$failures"
+	ochre_log "network check failed ($failures in a row)"
+
+	case $failures in
+	2)
+		if wifi_configured; then
+			ochre_log "repair: re-activating $WIFI_CON"
+			nmcli connection up "$WIFI_CON" >/dev/null 2>&1 || true
+		fi
+		;;
+	4)
+		if wifi_configured; then
+			ochre_log "repair: toggling the wifi radio"
+			rfkill unblock wifi 2>/dev/null || true
+			nmcli radio wifi off && sleep 5 && nmcli radio wifi on
+		fi
+		;;
+	6)
+		ochre_log "repair: restarting NetworkManager"
+		systemctl restart NetworkManager.service
+		;;
+	esac
+
+	if [ "$failures" -ge 10 ]; then
+		reboots=$(read_int "$REBOOT_FILE")
+		uptime=$(cut -d. -f1 /proc/uptime)
+		backoff=$(reboot_backoff "$reboots")
+		if [ "$uptime" -lt "$backoff" ]; then
+			ochre_log "repair: reboot deferred (uptime ${uptime}s < ${backoff}s after $reboots watchdog reboots)"
+			exit 0
+		fi
+		ochre_log "repair: rebooting (watchdog reboot $((reboots + 1)))"
+		write_int "$REBOOT_FILE" $((reboots + 1))
+		sync
+		systemctl reboot
+	fi
+}
+
+main "$@"

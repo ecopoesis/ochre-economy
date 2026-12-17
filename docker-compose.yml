@@ -1,0 +1,37 @@
+# The dashboard server. One file, two stacks: deploy it once from the `production`
+# branch and once from `main` (staging), giving each its own PORT. Compose prefixes
+# containers and volumes with the stack name, so the two never share state.
+# See deploy/README.md.
+
+services:
+  dashboard:
+    build:
+      context: ./dashboard
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8770}:8000"
+    environment:
+      TIMEZONE: ${TIMEZONE:-America/New_York}
+      LATITUDE: ${LATITUDE:-}
+      LONGITUDE: ${LONGITUDE:-}
+      CALENDAR_URLS: ${CALENDAR_URLS:-}
+      DEFAULT_DASHBOARD: ${DEFAULT_DASHBOARD:-}
+      HTTP_USER_AGENT: ${HTTP_USER_AGENT:-}
+      PHOTOS_DIR: /photos
+    volumes:
+      - photos:/photos:ro
+      - cache:/cache
+
+volumes:
+  # Background photos. Defaults to a folder on the host; set PHOTOS_VOLUME_* to read
+  # them from a NAS instead, e.g. TYPE=nfs4, OPTS=addr=<nas>,nfsvers=4.2,ro,soft,
+  # DEVICE=:/export/path. Docker keeps a volume's options once created: after changing
+  # them run `docker compose down` and `docker volume rm <stack>_photos` (removes only
+  # the definition, not the photos).
+  photos:
+    driver_opts:
+      type: ${PHOTOS_VOLUME_TYPE:-none}
+      o: ${PHOTOS_VOLUME_OPTS:-bind}
+      device: ${PHOTOS_VOLUME_DEVICE:-/opt/containers/ochre-economy/photos}
+  # Resized photos; safe to delete.
+  cache:

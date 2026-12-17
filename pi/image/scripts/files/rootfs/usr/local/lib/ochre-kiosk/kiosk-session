@@ -1,0 +1,107 @@
+#!/bin/bash
+# The kiosk session. labwc runs this with -S, so when Chromium exits labwc
+# exits too and systemd restarts the whole ochre-kiosk.service.
+#
+# Runs as the unprivileged kiosk user. Everything Chromium writes (profile,
+# cache, shader cache, fontconfig cache) goes to $XDG_RUNTIME_DIR, a tmpfs, so
+# a power cut can never leave a half-written profile behind and every start is
+# a clean first run.
+
+set -u -o pipefail
+
+# shellcheck source=common.sh
+. /usr/local/lib/ochre-kiosk/common.sh
+
+: "${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR not set}"
+: "${WAYLAND_DISPLAY:?WAYLAND_DISPLAY not set}"
+
+SPLASH=/usr/share/ochre-kiosk/splash.html
+STATUS_JS=$XDG_RUNTIME_DIR/ochre-status.js
+
+ochre_parse_config "$OCHRE_STATE_CONF" || ochre_log "no kiosk settings yet ($OCHRE_STATE_CONF)"
+url=${CFG_DASHBOARD_URL:-}
+rotate=${CFG_ROTATE:-0}
+scale=${CFG_SCALE:-1}
+
+# Let ochre-screen (run by root from timers) find this session.
+printf '%s\n' "$WAYLAND_DISPLAY" >"$XDG_RUNTIME_DIR/ochre-wayland-display"
+
+# Rotation via kanshi rather than a one-off wlr-randr call: kanshi re-applies
+# the profile whenever an output appears, so it also works when the monitor
+# is switched on after the Pi has booted.
+transform=normal
+[ "$rotate" != 0 ] && transform=$rotate
+printf 'profile {\n\toutput * enable transform %s\n}\n' "$transform" >"$XDG_RUNTIME_DIR/kanshi.conf"
+kanshi -c "$XDG_RUNTIME_DIR/kanshi.conf" &
+
+# Restore the scheduled screen state (e.g. after a reboot during the night).
+/usr/local/sbin/ochre-screen auto &
+
+write_status() {
+	local ready=$1 message=$2
+	jq -n --argjson ready "$ready" --arg message "$message" --arg host "$(hostname)" \
+		'{ready: $ready, message: $message, host: $host}' |
+		{
+			printf 'window.ochreStatus = '
+			cat
+			printf ';\n'
+		} >"$STATUS_JS.tmp" && mv -f "$STATUS_JS.tmp" "$STATUS_JS"
+}
+
+# Waits until the dashboard answers with a non-error HTTP status, then tells
+# the splash page to navigate. The splash page polls $STATUS_JS.
+wait_for_dashboard() {
+	local delay=2 addr
+	while :; do
+		if curl -fsS -o /dev/null --max-time 10 "$url" 2>/dev/null; then
+			write_status true "Loading dashboard"
+			return 0
+		fi
+		addr=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4; exit}')
+		if [ -z "$addr" ]; then
+			write_status false "Waiting for network"
+		else
+			write_status false "Network up ($addr); waiting for the dashboard to respond"
+		fi
+		sleep "$delay"
+		[ "$delay" -lt 15 ] && delay=$((delay + 2))
+	done
+}
+
+if [ -n "$url" ]; then
+	write_status false "Starting"
+	wait_for_dashboard &
+	start="file://$SPLASH#ready=$(jq -rn --arg v "file://$STATUS_JS" '$v|@uri')&url=$(jq -rn --arg v "$url" '$v|@uri')"
+else
+	write_status false "No DASHBOARD_URL set. Edit ochre-kiosk.conf on the boot partition and reboot."
+	start="file://$SPLASH#ready=$(jq -rn --arg v "file://$STATUS_JS" '$v|@uri')"
+fi
+
+# Keep every Chromium write on the tmpfs.
+export HOME=$XDG_RUNTIME_DIR/home
+export XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/config
+export XDG_CACHE_HOME=$XDG_RUNTIME_DIR/cache
+profile=$XDG_RUNTIME_DIR/chromium
+rm -rf "$profile" "$XDG_CACHE_HOME"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$profile"
+
+# Flags that matter most are backed by managed policy in
+# /etc/chromium/policies/managed/ochre-kiosk.json, which Chromium cannot ignore.
+exec chromium \
+	--ozone-platform=wayland \
+	--kiosk \
+	--user-data-dir="$profile" \
+	--disk-cache-dir="$XDG_CACHE_HOME/chromium" \
+	--disk-cache-size=67108864 \
+	--no-first-run \
+	--no-default-browser-check \
+	--noerrdialogs \
+	--hide-crash-restore-bubble \
+	--password-store=basic \
+	--disable-features=Translate,MediaRouter \
+	--check-for-update-interval=31536000 \
+	--autoplay-policy=no-user-gesture-required \
+	--disable-pinch \
+	--overscroll-history-navigation=0 \
+	--force-device-scale-factor="$scale" \
+	"$start"

@@ -1,0 +1,31 @@
+// Ochre kiosk: nightly unattended upgrades from Debian and the Raspberry Pi
+// archive, with an automatic reboot in the small hours when one is needed.
+// Read after 50unattended-upgrades, so the Origins-Pattern entries below are
+// added to Debian's defaults (stable + security) and the scalars override.
+
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename},label=Debian";
+        "origin=Debian,codename=${distro_codename}-updates,label=Debian";
+        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+        // archive.raspberrypi.com: kernel, firmware, labwc and Chromium.
+        "origin=Raspberry Pi Foundation,codename=${distro_codename},label=Raspberry Pi Foundation";
+};
+
+// Upgrade package by package so a power cut interrupts as little as possible.
+Unattended-Upgrade::MinimalSteps "true";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "03:30";
+
+// Never stop at a config file prompt.
+Dpkg::Options {
+        "--force-confdef";
+        "--force-confold";
+};

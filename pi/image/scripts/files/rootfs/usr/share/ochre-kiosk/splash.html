@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Starting</title>
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #111;
+    color: #bbb;
+    font-family: sans-serif;
+    cursor: none;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.5rem;
+    text-align: center;
+  }
+  #message { font-size: 2rem; max-width: 80vw; }
+  #detail { font-size: 1.1rem; color: #777; }
+  .dot { display: inline-block; animation: pulse 1.5s infinite; }
+  .dot:nth-child(2) { animation-delay: 0.3s; }
+  .dot:nth-child(3) { animation-delay: 0.6s; }
+  @keyframes pulse { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+</style>
+</head>
+<body>
+<div id="message">Starting</div>
+<div><span class="dot">&#9679;</span> <span class="dot">&#9679;</span> <span class="dot">&#9679;</span></div>
+<div id="detail"></div>
+<script>
+  // The kiosk session passes two values in the fragment:
+  //   url   - the dashboard to open once it is reachable
+  //   ready - a file:// script the session rewrites with window.ochreStatus
+  // The reachability check itself runs in the session (curl), which avoids
+  // CORS and private-network restrictions on requests from a file:// page.
+  "use strict";
+  const params = new URLSearchParams(location.hash.slice(1));
+  const target = params.get("url") || "";
+  const statusUrl = params.get("ready") || "";
+  const messageEl = document.getElementById("message");
+  const detailEl = document.getElementById("detail");
+
+  if (target && !/^https?:\/\//.test(target)) {
+    messageEl.textContent = "DASHBOARD_URL must start with http:// or https://";
+  }
+
+  function poll() {
+    if (!statusUrl.startsWith("file:///")) {
+      messageEl.textContent = "Kiosk session did not provide a status file";
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = statusUrl + "?t=" + Date.now();
+    s.onload = s.onerror = () => {
+      s.remove();
+      const st = window.ochreStatus;
+      if (st) {
+        messageEl.textContent = st.message;
+        detailEl.textContent = st.host ? "Device: " + st.host : "";
+        if (st.ready && /^https?:\/\//.test(target)) {
+          location.replace(target);
+          return;
+        }
+      }
+      setTimeout(poll, 2000);
+    };
+    document.head.appendChild(s);
+  }
+  poll();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+[Unit]
+Description=Ochre kiosk: nightly restart of labwc and Chromium
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

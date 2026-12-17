@@ -1,0 +1,81 @@
+@font-face {
+  font-family: "Varela Round";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("/static/fonts/varela-round-latin-400-normal.woff2") format("woff2");
+}
+
+/*
+ * Design tokens. Custom properties inherit through shadow roots, so widgets style
+ * themselves with these and never hard-code a colour or a pixel size.
+ *
+ * Everything is sized in rem, and 1rem is a fixed fraction of the screen's short
+ * edge: the page looks the same on a 1080p panel and a 4K one at any device scale.
+ */
+:root {
+  --scale: 1;
+  --text: #fff;
+  --text-dim: rgb(255 255 255 / 0.72);
+  --text-faint: rgb(255 255 255 / 0.45);
+  --panel: rgb(110 110 110 / 0.5);
+  --panel-strong: rgb(90 90 90 / 0.62);
+  --alert: rgb(190 30 30 / 0.88);
+  --shadow: 0 0 0.35rem rgb(0 0 0 / 0.55);
+  --gutter: 1.2rem;
+
+  font-size: calc(100vmin / 60 * var(--scale));
+  font-family: "Varela Round", system-ui, sans-serif;
+  color: var(--text);
+  background: #000;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  cursor: none;
+}
+
+#background {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+}
+
+#background > * {
+  position: absolute;
+  inset: 0;
+}
+
+#grid {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--gutter);
+  display: grid;
+  text-shadow: var(--shadow);
+}
+
+#grid > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+#grid > .panel {
+  background: var(--panel);
+}
+
+#status {
+  position: fixed;
+  z-index: 2;
+  left: var(--gutter);
+  bottom: var(--gutter);
+  max-width: 80vw;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.9rem;
+  color: var(--text-dim);
+  background: rgb(0 0 0 / 0.6);
+}

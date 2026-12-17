@@ -1,0 +1,99 @@
+{
+  "@context": { "@version": "1.1" },
+  "type": "FeatureCollection",
+  "title": "Current watches, warnings, and advisories for 42.36 N, 71.06 W",
+  "updated": "2026-12-17T23:23:38+00:00",
+  "features": [
+    {
+      "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.moderate",
+      "type": "Feature",
+      "properties": {
+        "id": "urn:oid:2.49.0.1.840.0.moderate",
+        "areaDesc": "Suffolk; Essex",
+        "status": "Actual",
+        "messageType": "Alert",
+        "severity": "Moderate",
+        "event": "Winter Weather Advisory",
+        "headline": "Winter Weather Advisory issued December 17 at 6:00PM EST until December 18 at 7:00AM EST by NWS Boston/Norton MA",
+        "effective": "2026-12-17T18:00:00-05:00",
+        "expires": "2026-12-18T07:00:00-05:00",
+        "ends": "2026-12-18T07:00:00-05:00"
+      }
+    },
+    {
+      "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.severe",
+      "type": "Feature",
+      "properties": {
+        "id": "urn:oid:2.49.0.1.840.0.severe",
+        "areaDesc": "Suffolk",
+        "status": "Actual",
+        "messageType": "Update",
+        "severity": "Severe",
+        "event": "Winter Storm Warning",
+        "headline": "Winter Storm Warning issued December 17 at 6:00PM EST until December 18 at 1:00PM EST by NWS Boston/Norton MA",
+        "expires": "2026-12-18T06:00:00-05:00",
+        "ends": "2026-12-18T13:00:00-05:00"
+      }
+    },
+    {
+      "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.expired",
+      "type": "Feature",
+      "properties": {
+        "id": "urn:oid:2.49.0.1.840.0.expired",
+        "areaDesc": "Suffolk",
+        "status": "Actual",
+        "messageType": "Alert",
+        "severity": "Severe",
+        "event": "Wind Advisory",
+        "headline": "Wind Advisory until December 17 at 5:00PM EST",
+        "expires": "2026-12-17T17:00:00-05:00",
+        "ends": "2026-12-17T17:00:00-05:00"
+      }
+    },
+    {
+      "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.test",
+      "type": "Feature",
+      "properties": {
+        "id": "urn:oid:2.49.0.1.840.0.test",
+        "areaDesc": "Suffolk",
+        "status": "Test",
+        "messageType": "Alert",
+        "severity": "Extreme",
+        "event": "Required Monthly Test",
+        "headline": "Required Monthly Test issued December 17",
+        "expires": "2026-12-18T20:00:00-05:00",
+        "ends": null
+      }
+    },
+    {
+      "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.cancel",
+      "type": "Feature",
+      "properties": {
+        "id": "urn:oid:2.49.0.1.840.0.cancel",
+        "areaDesc": "Suffolk",
+        "status": "Actual",
+        "messageType": "Cancel",
+        "severity": "Severe",
+        "event": "Flood Warning",
+        "headline": "Flood Warning is cancelled",
+        "expires": "2026-12-18T20:00:00-05:00",
+        "ends": null
+      }
+    },
+    {
+      "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.noend",
+      "type": "Feature",
+      "properties": {
+        "id": "urn:oid:2.49.0.1.840.0.noend",
+        "areaDesc": "Suffolk",
+        "status": "Actual",
+        "messageType": "Alert",
+        "severity": "Minor",
+        "event": "Special Weather Statement",
+        "headline": null,
+        "expires": "2026-12-18T01:00:00-05:00",
+        "ends": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+# The family wall display: photo behind, agenda on top, clock and weather along the bottom.
+#
+# ${NAME} is filled from the environment (see ../.env.example); ${NAME:-x} has a default.
+# Anything private (calendar feed addresses, where the house is) belongs in the
+# environment, never in this file: the repository is public.
+
+title: Family
+timezone: ${TIMEZONE:-America/New_York}
+locale: en-US
+
+grid:
+  columns: [1fr, auto]
+  rows: [1fr, auto, auto]
+  areas:
+    - calendar calendar
+    - .        alerts
+    - clock    weather
+
+widgets:
+  - type: photos
+    layer: background
+    refreshSeconds: 600
+    settings:
+      directory: ${PHOTOS_DIR:-/photos}
+      intervalSeconds: 60
+      fadeSeconds: 3
+
+  - type: calendar
+    area: calendar
+    refreshSeconds: 300
+    settings:
+      days: 4
+      # Space- or comma-separated list of iCal feed addresses.
+      feeds: ${CALENDAR_URLS}
+
+  - type: alerts
+    area: alerts
+    refreshSeconds: 120
+    settings:
+      latitude: ${LATITUDE}
+      longitude: ${LONGITUDE}
+
+  - type: clock
+    area: clock
+    panel: true
+
+  - type: weather
+    area: weather
+    panel: true
+    refreshSeconds: 600
+    settings:
+      latitude: ${LATITUDE}
+      longitude: ${LONGITUDE}
+      units: imperial
+      days: 5

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- labwc config for the ochre kiosk (labwc -C /etc/ochre-kiosk/labwc). -->
+<labwc_config>
+  <core>
+    <gap>0</gap>
+  </core>
+  <mouse>
+    <!-- Hide the pointer when idle (newer labwc releases; ignored by older ones). -->
+    <hideCursor>yes</hideCursor>
+    <hideCursorDelay>1000</hideCursorDelay>
+  </mouse>
+  <windowRules>
+    <!-- When Chromium maps its window, park the pointer in the bottom-right
+         corner (no hover effects) and hide it until a real mouse moves. -->
+    <windowRule identifier="*" serverDecoration="no">
+      <action name="WarpCursor" to="output" x="-1" y="-1" />
+      <action name="HideCursor" />
+    </windowRule>
+  </windowRules>
+</labwc_config>

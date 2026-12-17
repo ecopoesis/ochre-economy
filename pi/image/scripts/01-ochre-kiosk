@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# CustoPiZer customisation script: runs as root inside a chroot of the
+# Raspberry Pi OS Lite image (natively on an arm64 build host, or under qemu
+# on x86). Files from scripts/files are available under /files.
+#
+# Nothing here may generate per-device state (ssh host keys, machine-id):
+# the resulting image is flashed to many cards and published.
+
+set -Eeuo pipefail
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+
+ADMIN_USER="admin"
+KIOSK_USER=kiosk
+BOOT=/boot/firmware
+ROOTFS_SRC=/files/rootfs
+
+log() {
+	echo "### ochre-kiosk: $*"
+}
+
+if [ ! -f "$BOOT/cmdline.txt" ] || [ ! -f "$BOOT/config.txt" ]; then
+	echo "boot partition not mounted at $BOOT" >&2
+	exit 1
+fi
+
+log "installing packages"
+apt-get update
+# --no-install-recommends keeps out rpi-chromium-mods (preinstalled extensions
+# and bookmarks) and chromium-l10n, which a kiosk does not need.
+apt-get install -y --no-install-recommends \
+	labwc \
+	chromium \
+	kanshi \
+	wlopm \
+	wlr-randr \
+	jq \
+	unattended-upgrades \
+	fonts-dejavu-core \
+	fonts-noto-color-emoji
+log "chromium package source:"
+apt-cache policy chromium
+
+log "creating users"
+# admin: ssh (key only, enabled by SSH_AUTHORIZED_KEY) and sudo. The password
+# field is "*" (no password, but not "locked", which would block ssh keys).
+if ! id "$ADMIN_USER" >/dev/null 2>&1; then
+	useradd --create-home --shell /bin/bash --user-group \
+		--groups adm,sudo,systemd-journal,video "$ADMIN_USER"
+fi
+usermod -p '*' "$ADMIN_USER"
+# kiosk: runs labwc and Chromium. No password, no shell, no sudo.
+if ! id "$KIOSK_USER" >/dev/null 2>&1; then
+	useradd --create-home --shell /usr/sbin/nologin --user-group \
+		--groups video,render,input,audio "$KIOSK_USER"
+fi
+usermod -p '!' "$KIOSK_USER"
+
+log "installing kiosk files"
+cp -R "$ROOTFS_SRC"/. /
+# Normalise ownership and modes; git only tracks the executable bit.
+while IFS= read -r -d '' src; do
+	dst=/${src#"$ROOTFS_SRC"/}
+	chown root:root "$dst"
+	case $dst in
+	/usr/local/sbin/* | /usr/local/lib/ochre-kiosk/kiosk-session) chmod 0755 "$dst" ;;
+	/etc/sudoers.d/*) chmod 0440 "$dst" ;;
+	*) chmod 0644 "$dst" ;;
+	esac
+done < <(find "$ROOTFS_SRC" -type f -print0)
+visudo -cf /etc/sudoers.d/010_ochre-admin
+install -d -m 0755 /etc/ochre-kiosk /var/lib/ochre-kiosk
+if [ -n "${OCHRE_IMAGE_VERSION:-}" ]; then
+	printf 'OCHRE_IMAGE_VERSION=%s\nBASE_IMAGE=%s\n' "$OCHRE_IMAGE_VERSION" "${OCHRE_BASE_IMAGE:-unknown}" >/etc/ochre-kiosk/image-release
+fi
+
+log "configuring services"
+systemctl set-default multi-user.target
+systemctl enable ochre-config.service ochre-kiosk.service ochre-netwatch.timer ochre-kiosk-restart.timer
+systemctl enable apt-daily.timer apt-daily-upgrade.timer
+# The kiosk owns tty1.
+systemctl disable getty@tty1.service 2>/dev/null || true
+# First-boot user wizard: it would take over a VT waiting for keyboard input.
+# Users are created above instead.
+systemctl disable userconfig.service 2>/dev/null || true
+systemctl mask userconfig.service
+# ochre-kiosk.conf is the only configuration path: ssh is enabled by
+# SSH_AUTHORIZED_KEY, not by /boot/firmware/ssh or cloud-init user-data.
+systemctl disable sshswitch.service ssh.service 2>/dev/null || true
+touch /etc/cloud/cloud-init.disabled
+
+log "configuring boot"
+# Quiet console on tty1 behind the kiosk, no console blanking.
+cmdline=$(head -n 1 "$BOOT/cmdline.txt")
+for arg in quiet loglevel=3 logo.nologo vt.global_cursor_default=0 consoleblank=0; do
+	case " $cmdline " in
+	*" $arg "*) ;;
+	*) cmdline="$cmdline $arg" ;;
+	esac
+done
+# fsck.repair=yes is already in the stock cmdline; make sure it stays.
+case " $cmdline " in
+*" fsck.repair=yes "*) ;;
+*) cmdline="$cmdline fsck.repair=yes" ;;
+esac
+printf '%s\n' "$cmdline" >"$BOOT/cmdline.txt"
+
+if ! grep -q '^# ochre-kiosk' "$BOOT/config.txt"; then
+	cat >>"$BOOT/config.txt" <<'EOF'
+
+# ochre-kiosk
+[all]
+# Expose the SoC watchdog so systemd (RuntimeWatchdogSec) can use it.
+dtparam=watchdog=on
+# No rainbow screen at power-on.
+disable_splash=1
+EOF
+fi
+
+# Boot partition: no atime updates, and flush writes early so a power cut
+# right after a (rare) write to the FAT partition loses as little as possible.
+sed -i -E 's#^(\S+\s+/boot/firmware\s+vfat\s+)defaults(\s)#\1defaults,noatime,flush\2#' /etc/fstab
+if ! grep -qE '\s/boot/firmware\s+vfat\s+defaults,noatime,flush\s' /etc/fstab; then
+	echo "failed to update the /boot/firmware entry in /etc/fstab:" >&2
+	cat /etc/fstab >&2
+	exit 1
+fi
+# The root filesystem already has noatime in the stock image.
+grep -qE '\s/\s+ext4\s+\S*noatime' /etc/fstab
+
+log "cleaning up"
+# Host keys must be unique per device; regenerate_ssh_host_keys.service
+# creates them on first boot.
+rm -f /etc/ssh/ssh_host_*
+# Keep machine-id "uninitialized" so systemd treats the first boot as such
+# (rpi-resize.service depends on ConditionFirstBoot).
+if [ "$(cat /etc/machine-id 2>/dev/null)" != uninitialized ]; then
+	echo uninitialized >/etc/machine-id
+fi
+rm -f /var/lib/dbus/machine-id
+rm -rf /var/log/journal
+apt-get clean
+rm -rf /var/lib/apt/lists/*
+log "done"

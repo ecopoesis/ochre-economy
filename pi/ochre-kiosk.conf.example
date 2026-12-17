@@ -1,0 +1,48 @@
+# ochre-kiosk.conf: per-device settings for the Raspberry Pi kiosk.
+#
+# Copy this file to the boot partition (the FAT volume called "bootfs" that a
+# Mac mounts after flashing) as ochre-kiosk.conf, edit it, and boot. It is
+# re-applied at every boot, so to change a setting: edit, then reboot.
+#
+# Format: one KEY=value per line. Lines starting with # are comments. Values
+# may be wrapped in "double" or 'single' quotes (needed only to keep leading
+# or trailing spaces). There is no variable expansion or escaping: what is
+# between the quotes is used as-is. Unknown keys and invalid values are
+# ignored and logged (journalctl -u ochre-config).
+#
+# This file holds your wifi password in plain text. Keep it out of git.
+
+# Page to show. Must start with http:// or https://.
+DASHBOARD_URL=https://dashboard.example.com/
+
+# Wifi network. Leave WIFI_SSID empty to use ethernet only.
+# Leave WIFI_PSK empty for an open network.
+WIFI_SSID="Example Network"
+WIFI_PSK="example-password-change-me"
+# Two-letter ISO 3166 country code; wifi stays off until this is set.
+WIFI_COUNTRY=GB
+
+# Network name of the device (letters, digits, hyphens). Reachable as
+# HOSTNAME.local on most home networks.
+HOSTNAME=ochre-kiosk
+
+# Time zone name from the tz database, e.g. Europe/London, America/New_York.
+TIMEZONE=Europe/London
+
+# Screen rotation in degrees: 0, 90, 180 or 270. For a portrait monitor try
+# 90; if the picture is upside down use 270.
+ROTATE=0
+
+# Chromium device scale factor (0.25 to 8). 2 suits a 4K monitor viewed
+# from a few metres; 1 shows everything at native pixel size.
+SCALE=2
+
+# Turn the display off and on at these local times (24 hour HH:MM). The
+# monitor gets no signal and goes to sleep. Leave both empty to keep the
+# screen on all the time.
+SCREEN_OFF=23:00
+SCREEN_ON=06:30
+
+# One ssh public key (the single line from e.g. ~/.ssh/id_ed25519.pub) for
+# the "admin" user. Empty means ssh is disabled.
+SSH_AUTHORIZED_KEY=

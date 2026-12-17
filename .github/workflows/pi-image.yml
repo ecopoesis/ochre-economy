@@ -1,0 +1,143 @@
+name: pi-image
+
+# Builds the Raspberry Pi kiosk image (pi/) with CustoPiZer.
+#   workflow_dispatch  build, upload the image as a workflow artifact
+#   tag pi-v*          build, attach the image to a GitHub release
+#   pull request       lint and unit tests only (a full build takes ~30 min)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "pi-v*"
+  pull_request:
+    paths:
+      - "pi/**"
+      - ".github/workflows/pi-image.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pi-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Raspberry Pi OS Lite 64-bit (Debian 13 "trixie"), release 2026-12-16.
+  # To move to a newer release, update all three values from
+  # https://www.raspberrypi.com/software/operating-systems/
+  BASE_IMAGE_FILE: 2026-12-16-raspios-trixie-arm64-lite.img.xz
+  BASE_IMAGE_URL: https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2026-12-16/2026-12-16-raspios-trixie-arm64-lite.img.xz
+  BASE_IMAGE_SHA256: 2e140981dbf6fd89b1eaae434229b35cd263a25347a95d7bd87021fcf7da970f
+  # ghcr.io/octoprint/custopizer image digest (multi-arch index; "latest" on 2026-12-17).
+  CUSTOPIZER_DIGEST: sha256:43f7845d7bb7ad9653bf42535b8af68ce0bdcab1a1db477d8c9fcad9716257c3
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint and unit tests
+        run: pi/tests/run.sh
+
+  build:
+    needs: lint
+    if: github.event_name != 'pull_request'
+    # Native arm64 runner (free for public repositories): the image's chroot
+    # runs without qemu emulation.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            version=${REF_NAME#pi-v}
+          else
+            version=dev-$(git rev-parse --short=12 HEAD)
+          fi
+          # The version ends up in a shell command inside the CustoPiZer action.
+          if ! [[ $version =~ ^[0-9A-Za-z._-]{1,64}$ ]]; then
+            echo "invalid version: $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Cache base image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: base
+          key: raspios-${{ env.BASE_IMAGE_SHA256 }}
+
+      - name: Download and verify base image
+        run: |
+          mkdir -p base build
+          if [ ! -f "base/$BASE_IMAGE_FILE" ]; then
+            curl -fL --retry 3 --retry-delay 10 -o "base/$BASE_IMAGE_FILE" "$BASE_IMAGE_URL"
+          fi
+          echo "$BASE_IMAGE_SHA256  base/$BASE_IMAGE_FILE" | sha256sum -c -
+          xz -dc "base/$BASE_IMAGE_FILE" > build/input.img
+
+      - name: Customise image
+        uses: OctoPrint/CustoPiZer@2a524de72cb59a3339d1ab3e068e19d71c276c10 # main, 2026-10-13
+        with:
+          workspace: ${{ github.workspace }}/build
+          scripts: ${{ github.workspace }}/pi/image/scripts
+          config: ${{ github.workspace }}/pi/image/config.local
+          custopizer: ${{ env.CUSTOPIZER_DIGEST }}
+          environment: '{"OCHRE_IMAGE_VERSION": "${{ steps.version.outputs.version }}", "OCHRE_BASE_IMAGE": "${{ env.BASE_IMAGE_FILE }}"}'
+
+      - name: Compress
+        id: compress
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          rm -f build/input.img
+          mkdir -p dist
+          name=ochre-kiosk-$VERSION.img.xz
+          xz -T0 -6 -c build/output.img > "dist/$name"
+          rm -f build/output.img
+          (cd dist && sha256sum "$name" > "$name.sha256")
+          cat "dist/$name.sha256"
+          ls -lh dist
+          echo "name=ochre-kiosk-$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.compress.outputs.name }}
+          path: dist/
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "Pi kiosk image $TAG" \
+              --notes "Raspberry Pi kiosk image built from $BASE_IMAGE_FILE. See pi/README.md for flashing and configuration."
+          fi
+          gh release upload "$TAG" dist/* --clobber

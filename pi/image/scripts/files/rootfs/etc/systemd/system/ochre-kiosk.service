@@ -1,0 +1,30 @@
+[Unit]
+Description=Ochre kiosk: labwc + Chromium on tty1
+After=ochre-config.service systemd-user-sessions.service getty@tty1.service
+Wants=ochre-config.service
+Conflicts=getty@tty1.service
+# Never stop retrying: a kiosk that gives up is a black screen.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=kiosk
+PAMName=ochre-kiosk
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_CURRENT_DESKTOP=labwc
+ExecStart=/usr/bin/labwc -C /etc/ochre-kiosk/labwc -S /usr/local/lib/ochre-kiosk/kiosk-session
+Restart=always
+RestartSec=5
+# Chromium can take a while to exit cleanly; do not wait forever.
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

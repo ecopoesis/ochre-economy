@@ -1,0 +1,7 @@
+# PAM stack for ochre-kiosk.service. systemd opens a session for the kiosk
+# user on tty1 so that logind gives labwc access to the display and input
+# devices. No authentication happens: the service is started by systemd.
+account  required pam_unix.so
+session  required pam_loginuid.so
+session  required pam_unix.so
+session  required pam_systemd.so

@@ -1,0 +1,7 @@
+[Unit]
+Description=Ochre kiosk: screen %i
+After=ochre-kiosk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ochre-screen %i

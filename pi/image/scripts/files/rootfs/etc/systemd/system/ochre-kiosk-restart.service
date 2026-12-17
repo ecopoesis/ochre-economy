@@ -1,0 +1,6 @@
+[Unit]
+Description=Ochre kiosk: nightly restart of labwc and Chromium
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl try-restart ochre-kiosk.service
