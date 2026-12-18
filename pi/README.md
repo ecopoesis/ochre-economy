@@ -98,6 +98,119 @@ partition as `ochre-kiosk.conf`, and ejects.
 4. When writing is done, take the card out and put it back in. Copy your
    `ochre-kiosk.conf` to the `bootfs` volume, then eject it.
 
+### Over ssh, without removing the card (Raspberry Pi 5)
+
+For a Pi that is awkward to reach and already runs some Linux you can ssh into as root:
+replacing another kiosk OS, or reinstalling this one. This was done once by hand, to replace
+a vendor kiosk OS on a wall-mounted Pi 5; there is no script, so treat the commands as a
+worked example and read each one before running it.
+
+The idea is to never bet the display on an untested boot:
+
+1. **Trial-boot the new OS from RAM.** The Pi 5 bootloader can boot once from an alternative
+   configuration (`tryboot.txt`) and return to the normal one on the next reboot. The trial
+   loads the whole root filesystem into memory, so the card's installed system is untouched.
+   If the trial never appears on the network, a power cycle brings the old system back.
+2. **Write the card from the running trial.** Because the trial runs from memory, the card
+   is idle and can be overwritten safely, verified, and given its config file.
+
+It needs a Pi 5 with 8 GB of RAM (the unpacked system is about 3 GB and the compressed
+image another 0.8 GB, all held in memory), root over ssh on the current system, and someone
+able to cut the power if a trial hangs.
+
+**Stage the trial** on the current system, as root, in a work folder on the card's root
+partition (`W`). `ochre-kiosk.conf` is the config you would otherwise copy to the boot
+partition, with `SSH_AUTHORIZED_KEY` set: it is your only way in.
+
+```sh
+W=/home/<user>/ochre; cd "$W"
+xz -dkc ochre-kiosk-*.img.xz > ochre.img
+L=$(losetup -Pf --show -r ochre.img)
+mkdir -p /mnt/ob /mnt/or
+mount -o ro "${L}p1" /mnt/ob                # the image's boot partition
+mount -o ro,noload "${L}p2" /mnt/or         # the image's root partition
+
+# A copy of the root filesystem, adapted to run from RAM.
+cp -a /mnt/or trialroot
+printf 'proc /proc proc defaults 0 0\n/dev/mmcblk0p1 /boot/firmware vfat ro,noatime 0 0\n' > trialroot/etc/fstab
+ln -sf /dev/null trialroot/etc/systemd/system/rpi-resize.service
+ln -sf /dev/null trialroot/etc/systemd/system/rpi-resize-swap-file.service
+tar --format=gnu --numeric-owner -C trialroot -cf trial-root.tar . && rm -rf trialroot
+
+# A boot script for the initramfs that unpacks that copy into a RAM disk.
+mkdir -p addon/scripts
+cat > addon/scripts/ochre <<'SCRIPT'
+. /scripts/local
+ochre_fail() {
+	echo "ochre trial: $1; rebooting to the installed system in 15s"
+	sleep 15
+	busybox reboot -f || echo b > /proc/sysrq-trigger
+}
+mountroot() {
+	i=0
+	while [ ! -b /dev/mmcblk0p2 ] && [ "$i" -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+	mkdir -p /sd
+	mount -t ext4 -o ro,noload /dev/mmcblk0p2 /sd || ochre_fail "could not read the SD card"
+	mount -t tmpfs -o size=6g,mode=0755 tmpfs "${rootmnt}" || ochre_fail "could not create the RAM disk"
+	tar -xf /sd/home/<user>/ochre/trial-root.tar -C "${rootmnt}" || ochre_fail "could not unpack the system"
+	umount /sd
+}
+SCRIPT
+chmod 755 addon/scripts/ochre
+(cd addon && find . | cpio -o -H newc -R 0:0 | gzip -9) > addon.cpio.gz
+
+# Boot files beside the installed system's own, which are not modified.
+FW=/boot/firmware
+mkdir "$FW/ochre"
+cp /mnt/ob/kernel_2712.img /mnt/ob/bcm2712*.dtb "$FW/ochre/"
+cp -r /mnt/ob/overlays "$FW/ochre/"
+cat /mnt/ob/initramfs_2712 addon.cpio.gz > "$FW/ochre/initramfs_2712"   # a second archive appended to the stock one
+echo "console=tty1 boot=ochre rootwait loglevel=5 consoleblank=0 panic=20" > "$FW/ochre/cmdline.txt"
+{ cat /mnt/ob/config.txt; printf '\n[all]\nos_prefix=ochre/\n'; } > "$FW/tryboot.txt"
+cp ochre-kiosk.conf "$FW/ochre-kiosk.conf"
+umount /mnt/ob /mnt/or; losetup -D; sync
+
+reboot "0 tryboot"
+```
+
+Within a minute or two the kiosk should be on screen and `ssh admin@<address>` should work.
+If the screen shows the "waiting for network" page, wifi is the problem; the trial keeps no
+logs across a reboot, so have it write diagnostics to the card if you need to know why.
+Power-cycle to return to the installed system and try again.
+
+**Install from the running trial.** Copy the compressed image into the trial's memory
+(`scp ... admin@<address>:new.img.xz`), check its checksum, then as root:
+
+```sh
+IMG=/home/admin/new.img.xz; DEV=/dev/mmcblk0
+cp /boot/firmware/ochre-kiosk.conf /run/ochre-kiosk.conf.keep
+umount /boot/firmware
+BYTES=$(xz -l --robot "$IMG" | awk '$1=="totals"{print $5}')
+SUM=$(xz -dc "$IMG" | tee >(dd of="$DEV" bs=4M conv=fsync status=none) | sha256sum | cut -d' ' -f1)
+sync
+[ "$SUM" = "$(head -c "$BYTES" "$DEV" | sha256sum | cut -d' ' -f1)" ] || echo "VERIFY FAILED: do not reboot"
+blockdev --rereadpt "$DEV"
+mount "${DEV}p1" /mnt && cp /run/ochre-kiosk.conf.keep /mnt/ochre-kiosk.conf && sync && umount /mnt
+systemctl reboot
+```
+
+Run it under `nohup` (or `tmux`) so a dropped connection cannot stop it halfway, and do not
+reboot unless the verification passed: while the trial is still running you can simply
+write the card again.
+
+Things that went wrong the first time:
+
+- **Files in `/dev/shm` vanish when you log out.** systemd-logind removes a user's
+  shared-memory files when their last session ends, so an image copied there over scp was
+  gone before the install started. Put it in the home directory (also RAM in the trial).
+- **The stock image keeps wifi switched off until a country is set**, in NetworkManager's
+  own state file as well as rfkill. `ochre-apply-config` now turns both on; an image built
+  before that fix boots to "waiting for network" forever.
+- **The stock initramfs has no `reboot` command**, hence `busybox reboot -f` in the boot
+  script's failure path.
+- **The first choice of `ROTATE` was upside down.** The trial is the cheap place to find
+  that out.
+
 ## Configure
 
 All per-device settings live in one file, `ochre-kiosk.conf`, on the FAT boot
@@ -118,7 +231,7 @@ ssh and the kiosk start:
 | `WIFI_COUNTRY` | Wifi regulatory domain (`iw reg set` and the kernel command line) |
 | `HOSTNAME` | `/etc/hostname`, `/etc/hosts`, mDNS name `HOSTNAME.local` |
 | `TIMEZONE` | `/etc/localtime` |
-| `ROTATE` | Output transform 0/90/180/270, applied by kanshi (also re-applied when the monitor is plugged in later) |
+| `ROTATE` | Output transform 0/90/180/270, applied by kanshi (also re-applied when the monitor is plugged in later). For a portrait monitor it is 90 or 270 depending on which way it was turned; if the picture is upside down, use the other |
 | `SCALE` | Chromium `--force-device-scale-factor` |
 | `SCREEN_OFF`, `SCREEN_ON` | Display power schedule (both empty: always on) |
 | `SSH_AUTHORIZED_KEY` | Public key for the `admin` user; empty disables ssh |
@@ -353,31 +466,33 @@ If the monitor shares the switched socket, cutting power to the monitor
 alone still works. The Pi keeps running, and kanshi re-applies the rotation
 when the monitor comes back.
 
-## Unverified
+## Verified and unverified
 
-The image has not yet been built or booted. The following need a real build
-or real hardware:
+Built in CI and installed on one device: a Raspberry Pi 5 (8 GB), wifi only, driving a 4K
+monitor in portrait on the second HDMI port.
 
-- **CustoPiZer on the arm64 runner.** The full build has not been run:
-  CustoPiZer on `ubuntu-24.04-arm` (Docker, loop devices, root resize), the
-  package install, and the final image size.
-- **Screen schedule.** That `wlopm --off '*'` puts the Dell monitor to sleep
-  and `--on` wakes it under labwc 0.20 on a Pi 4/5.
-- **Cursor hiding.** That labwc runs window-rule actions when Chromium's
-  window opens, which is what hides the cursor with no mouse attached. Also
-  whether labwc 0.20.2 supports the `<mouse><hideCursor>` option.
-- **Rotation.** kanshi's `output *` matching for rotation, and which of
-  90/270 suits the monitor's mounting.
-- **Splash page under Linux Chromium.** Loading the `file://` status script
-  from the splash page was tested in desktop Chrome on macOS, not in
-  Chromium on Linux.
-- **NetworkManager.** That `nmcli --offline` output is byte-identical
-  between boots (it should be, given the fixed UUID), and that NM picks up
-  the keyfile on the same boot.
-- **Hardware watchdog.** `RuntimeWatchdogSec=14s` with `bcm2835-wdt` on both
-  Pi 4 and Pi 5.
-- **Chromium at 4K.** Chromium GPU acceleration and memory use at 4K with
-  `SCALE=2`. A Pi 4 drives 4K at 30 Hz unless `hdmi_enable_4kp60=1` is added
-  to `config.txt` (more heat, rarely needed for a dashboard).
-- **Unattended upgrades.** That `unattended-upgrade --dry-run -d` on the
-  device lists the Raspberry Pi origin as allowed.
+Seen working there:
+
+- The CI build (CustoPiZer on `ubuntu-24.04-arm`), and the first boot from the card,
+  including the root filesystem growing to fill it.
+- Wifi from `ochre-kiosk.conf` on the first boot, about 50 seconds from power-on to
+  reachable over ssh.
+- labwc and Chromium at 3840x2160, 60 Hz, `SCALE=2`; the splash page handing over to the
+  dashboard under Linux Chromium.
+- Rotation through kanshi. For that portrait mounting `ROTATE=270` was right and 90 was
+  upside down; if yours is upside down, use the other one.
+- `ochre-screen off` and `on` switching the HDMI output off and on, and the schedule timers
+  being created from the config without a reboot.
+
+Still not confirmed:
+
+- **Monitor standby.** That the monitor really sleeps while the output is off, rather than
+  showing a black or "no signal" picture.
+- **Cursor hiding.** That labwc runs window-rule actions when Chromium's window opens,
+  which is what hides the cursor with no mouse attached.
+- **Hardware watchdog.** `RuntimeWatchdogSec=14s` with the Pi's watchdog on Pi 4 and Pi 5.
+- **Unattended upgrades.** That `unattended-upgrade --dry-run -d` on the device lists the
+  Raspberry Pi origin as allowed, and a full night of update, reboot and browser restart.
+- **Network watchdog.** Recovery from a real wifi outage.
+- **Raspberry Pi 4.** Never booted on one. A Pi 4 drives 4K at 30 Hz unless
+  `hdmi_enable_4kp60=1` is added to `config.txt` (more heat, rarely needed for a dashboard).
