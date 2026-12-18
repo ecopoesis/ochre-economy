@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import type { WidgetContext } from "../src/types.ts";
 import { SettingsError } from "../src/types.ts";
-import { CONDITIONS, compass, describeCode, forecastUrl, normalise, parseSettings, provider } from "../src/widgets/weather.ts";
+import { CONDITIONS, compass, describeCode, forecastUrl, normalise, parseSettings, provider, summariseDay } from "../src/widgets/weather.ts";
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/weather/open-meteo-imperial.json", import.meta.url), "utf8"));
 
@@ -243,4 +243,71 @@ test("browser: past days drop out and the row stays as long as the spare day all
   assert.deepEqual(upcomingDays(daily, "2026-12-17", 3).map((d: any) => d.date), ["2026-12-17", "2026-12-18", "2026-12-19"]);
   assert.deepEqual(upcomingDays(daily, "2026-12-18", 3).map((d: any) => d.date), ["2026-12-18", "2026-12-19", "2026-12-20"]);
   assert.equal(upcomingDays(daily, "2026-12-18", undefined).length, 3);
+});
+
+describe("summariseDay", () => {
+  type Hour = { code: number; cloud: number; isDay: boolean };
+  /** 24 hours: night 0-6 and 17-23, daylight 7-16. */
+  const day = (at: (hour: number) => Partial<Hour>): Hour[] =>
+    Array.from({ length: 24 }, (_, hour) => ({ code: 0, cloud: 0, isDay: hour >= 7 && hour < 17, ...at(hour) }));
+
+  test("an overcast hour at night does not make a sunny day cloudy", () => {
+    const hours = day((h) => (h === 3 ? { code: 3, cloud: 100 } : {}));
+    assert.deepEqual(summariseDay(hours), { condition: "clear", label: "Clear" });
+  });
+
+  test("the sky is judged over daylight hours", () => {
+    assert.equal(summariseDay(day((h) => ({ code: 2, cloud: h >= 7 && h < 17 ? 50 : 100 })))?.condition, "partly-cloudy");
+    assert.equal(summariseDay(day((h) => ({ code: 3, cloud: h >= 7 && h < 17 ? 90 : 0 })))?.condition, "cloudy");
+    assert.equal(summariseDay(day(() => ({ code: 1, cloud: 29 })))?.condition, "clear");
+    assert.equal(summariseDay(day(() => ({ code: 2, cloud: 30 })))?.condition, "partly-cloudy");
+    assert.equal(summariseDay(day(() => ({ code: 3, cloud: 70 })))?.condition, "cloudy");
+  });
+
+  test("snow overnight is the headline even when the day is clear", () => {
+    const hours = day((h) => (h < 4 ? { code: 73, cloud: 100 } : {}));
+    assert.deepEqual(summariseDay(hours), { condition: "snow", label: "Snow" });
+  });
+
+  test("a single stray hour of drizzle is not", () => {
+    assert.equal(summariseDay(day((h) => (h === 12 ? { code: 51, cloud: 60 } : {})))?.condition, "clear");
+  });
+
+  test("the precipitation that lasts longest wins, the heavier on a tie", () => {
+    const mostlyRain = day((h) => (h < 6 ? { code: 61 } : h < 8 ? { code: 71 } : {}));
+    assert.deepEqual(summariseDay(mostlyRain), { condition: "rain", label: "Light rain" });
+    const tie = day((h) => (h < 2 ? { code: 61 } : h < 4 ? { code: 71 } : {}));
+    assert.equal(summariseDay(tie)?.condition, "snow");
+  });
+
+  test("a thunderstorm at any hour is the headline", () => {
+    const hours = day((h) => (h === 22 ? { code: 95 } : h < 10 ? { code: 63 } : {}));
+    assert.deepEqual(summariseDay(hours), { condition: "thunderstorm", label: "Thunderstorm" });
+  });
+
+  test("fog counts only when it covers half the daylight", () => {
+    assert.equal(summariseDay(day((h) => (h >= 7 && h < 12 ? { code: 45, cloud: 100 } : {})))?.condition, "fog");
+    assert.equal(summariseDay(day((h) => (h >= 7 && h < 9 ? { code: 45, cloud: 100 } : {})))?.condition, "clear");
+  });
+
+  test("with no daylight at all (polar night) every hour counts; with no hours there is no summary", () => {
+    assert.equal(summariseDay(day(() => ({ isDay: false, code: 3, cloud: 95 })))?.condition, "cloudy");
+    assert.equal(summariseDay([]), undefined);
+  });
+
+  test("normalise uses the hours when present and the daily code when not", () => {
+    const hourly = {
+      time: Array.from({ length: 24 }, (_, h) => `2026-12-18T${String(h).padStart(2, "0")}:00`),
+      weather_code: Array.from({ length: 24 }, (_, h) => (h === 2 ? 3 : 0)),
+      cloud_cover: Array.from({ length: 24 }, (_, h) => (h === 2 ? 100 : 1)),
+      is_day: Array.from({ length: 24 }, (_, h) => (h >= 7 && h < 17 ? 1 : 0)),
+    };
+    const raw = {
+      current: { temperature_2m: 33, weather_code: 0, is_day: 0, wind_speed_10m: 2, wind_direction_10m: 315 },
+      daily: { time: ["2026-12-18", "2026-12-19"], weather_code: [3, 3], temperature_2m_max: [42, 40], temperature_2m_min: [32, 31] },
+      hourly,
+    };
+    const data = normalise(raw, { units: "imperial", days: 2 });
+    assert.deepEqual(data.daily.map((d) => d.condition), ["clear", "cloudy"]);
+  });
 });
