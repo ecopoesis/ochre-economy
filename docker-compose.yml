@@ -1,6 +1,7 @@
 # The dashboard server. One file, two stacks: deploy it once from the `production`
 # branch and once from `main` (staging), giving each its own PORT. Compose prefixes
-# containers and volumes with the stack name, so the two never share state.
+# containers and volumes with the stack name; the only state the two share, on purpose,
+# is the settings folder (`data` below).
 # See deploy/README.md.
 
 services:
@@ -9,7 +10,7 @@ services:
       context: ./dashboard
     restart: unless-stopped
     ports:
-      - "${PORT:-8770}:8000"
+      - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-8770}:8000"
     environment:
       TIMEZONE: ${TIMEZONE:-America/New_York}
       LATITUDE: ${LATITUDE:-}
@@ -17,9 +18,12 @@ services:
       CALENDAR_URLS: ${CALENDAR_URLS:-}
       DEFAULT_DASHBOARD: ${DEFAULT_DASHBOARD:-}
       HTTP_USER_AGENT: ${HTTP_USER_AGENT:-}
+      MANAGEMENT_HOST: ${MANAGEMENT_HOST:-}
       PHOTOS_DIR: /photos
+      DATA_DIR: /data
     volumes:
       - photos:/photos:ro
+      - data:/data
       - cache:/cache
 
 volumes:
@@ -33,5 +37,13 @@ volumes:
       type: ${PHOTOS_VOLUME_TYPE:-none}
       o: ${PHOTOS_VOLUME_OPTS:-bind}
       device: ${PHOTOS_VOLUME_DEVICE:-/opt/containers/ochre-economy/photos}
+  # Settings saved on the management page (/manage). A host folder by default, and the
+  # same one for every stack on the host, so staging and production show the same
+  # calendars and one page manages both. It must exist and be writable by uid 1000.
+  data:
+    driver_opts:
+      type: none
+      o: bind
+      device: ${DATA_VOLUME_DEVICE:-/opt/containers/ochre-economy/data}
   # Resized photos; safe to delete.
   cache:

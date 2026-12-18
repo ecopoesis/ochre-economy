@@ -52,12 +52,16 @@ const AREA_ROW = /^[\w\s.-]+$/;
  * Replace ${VAR} and ${VAR:-default} in every string of a parsed YAML tree.
  * Runs after parsing so a variable's value can never change the document's structure.
  * An unset variable with no default becomes "" and is reported through `missing`.
+ * A variable may hold a list (the calendars): a value that is exactly ${NAME} becomes
+ * that list; inside a longer string only text variables are substituted.
  */
-export function interpolate(value: unknown, env: Record<string, string | undefined>, missing: Set<string>): unknown {
+export function interpolate(value: unknown, env: Record<string, unknown>, missing: Set<string>): unknown {
   if (typeof value === "string") {
+    const whole = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value);
+    if (whole && typeof env[whole[1]!] === "object" && env[whole[1]!] !== null) return structuredClone(env[whole[1]!]);
     return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_m, name: string, fallback?: string) => {
       const v = env[name];
-      if (v !== undefined && v !== "") return v;
+      if (typeof v === "string" && v !== "") return v;
       if (fallback !== undefined) return fallback;
       missing.add(name);
       return "";
@@ -145,14 +149,29 @@ export function parseDashboard(name: string, raw: unknown): Dashboard {
 /** Reads every *.yaml in a directory; re-parses only when a file's mtime or size changes. */
 export class DashboardStore {
   #dir: string;
-  #env: Record<string, string | undefined>;
+  #variables: () => Record<string, unknown>;
+  #variablesStamp: () => string;
   #stamp = "";
   #loaded: LoadedDashboards = { dashboards: new Map(), errors: new Map(), hash: "" };
   #log: (message: string) => void;
 
-  constructor(dir: string, env: Record<string, string | undefined>, log: (message: string) => void = () => {}) {
+  /**
+   * `variables` supplies the values for ${NAME}; pass a function (with a stamp that changes
+   * when its answer does) when they can change while the server runs.
+   */
+  constructor(
+    dir: string,
+    variables: Record<string, unknown> | { get: () => Record<string, unknown>; stamp: () => string },
+    log: (message: string) => void = () => {},
+  ) {
     this.#dir = dir;
-    this.#env = env;
+    if (typeof variables.get === "function" && typeof variables.stamp === "function") {
+      this.#variables = variables.get as () => Record<string, unknown>;
+      this.#variablesStamp = variables.stamp as () => string;
+    } else {
+      this.#variables = () => variables as Record<string, unknown>;
+      this.#variablesStamp = () => "";
+    }
     this.#log = log;
   }
 
@@ -165,8 +184,10 @@ export class DashboardStore {
         const st = statSync(join(this.#dir, f));
         return `${f}:${st.mtimeMs}:${st.size}`;
       })
+      .concat(this.#variablesStamp())
       .join("|");
     if (stamp === this.#stamp) return this.#loaded;
+    const env = this.#variables();
 
     const dashboards = new Map<string, Dashboard>();
     const errors = new Map<string, string>();
@@ -178,7 +199,7 @@ export class DashboardStore {
       try {
         if (!NAME.test(name)) throw new SettingsError("file name must be lowercase letters, digits and dashes");
         const missing = new Set<string>();
-        const doc = interpolate(parseYaml(text), this.#env, missing);
+        const doc = interpolate(parseYaml(text), env, missing);
         // Hash what the dashboard resolves to, so changing a variable also reloads open pages.
         hash.update(JSON.stringify(doc) ?? "");
         if (missing.size > 0) this.#log(`dashboard ${name}: unset variables: ${[...missing].sort().join(", ")}`);

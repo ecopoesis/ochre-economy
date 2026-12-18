@@ -1,0 +1,260 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f4f4f2;
+  --card: #fff;
+  --text: #1c1c1a;
+  --dim: #63635e;
+  --line: #d9d9d4;
+  --accent: #2f6f4f;
+  --accent-text: #fff;
+  --bad: #b3261e;
+  --good: #2f6f4f;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615;
+    --card: #222220;
+    --text: #ecece8;
+    --dim: #a3a39c;
+    --line: #3a3a36;
+    --accent: #6fbf95;
+    --accent-text: #10241a;
+    --bad: #f2b8b5;
+    --good: #6fbf95;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 4rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+header p,
+.hint {
+  margin: 0.3rem 0 0;
+  color: var(--dim);
+  font-size: 0.92rem;
+}
+
+section {
+  margin-top: 1.5rem;
+  padding: 1.1rem 1.1rem 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input:not([type="checkbox"], [type="color"]),
+select {
+  width: 100%;
+  min-height: 2.6rem;
+  padding: 0.45rem 0.6rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+button {
+  min-height: 2.6rem;
+  padding: 0.45rem 0.9rem;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+:is(input, select, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+#save {
+  min-width: 7rem;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.9rem;
+  margin-top: 0.9rem;
+}
+
+label {
+  display: block;
+  font-size: 0.88rem;
+  color: var(--dim);
+}
+
+label > input,
+label > select {
+  margin-top: 0.25rem;
+  color: var(--text);
+}
+
+#calendars {
+  list-style: none;
+  margin: 0.9rem 0 0;
+  padding: 0;
+}
+
+#calendars:empty::after {
+  content: "No calendars yet.";
+  color: var(--dim);
+}
+
+#calendars li {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto auto;
+  grid-template-areas:
+    "on color name check remove"
+    ".  .     hint hint  hint"
+    ".  .     note note  note";
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--line);
+}
+
+#calendars li:first-child {
+  border-top: 0;
+}
+
+#calendars li.off .name,
+#calendars li.off .where {
+  opacity: 0.5;
+}
+
+.on {
+  grid-area: on;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.color {
+  grid-area: color;
+  width: 2.2rem;
+  height: 2.2rem;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+.name {
+  grid-area: name;
+}
+
+.check {
+  grid-area: check;
+}
+
+.remove {
+  grid-area: remove;
+}
+
+.where {
+  grid-area: hint;
+  font-size: 0.82rem;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.note {
+  grid-area: note;
+  min-height: 0;
+  margin: 0;
+}
+
+.add {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}
+
+.status {
+  min-height: 1.3rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.88rem;
+  color: var(--dim);
+}
+
+.status.bad {
+  color: var(--bad);
+}
+
+.status.good {
+  color: var(--good);
+}
+
+footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  padding: 0.8rem 0;
+  background: var(--bg);
+}
+
+footer .status {
+  margin: 0;
+}
+
+@media (max-width: 30rem) {
+  #calendars li {
+    grid-template-columns: auto auto 1fr auto;
+    grid-template-areas:
+      "on   color name  name"
+      ".    .     hint  hint"
+      ".    .     check remove"
+      ".    .     note  note";
+  }
+}

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dashboard settings</title>
+    <link rel="stylesheet" href="/static/manage/manage.css" />
+    <script type="module" src="/static/manage/manage.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Dashboard settings</h1>
+        <p>Changes reach every screen within a minute of saving.</p>
+      </header>
+
+      <form id="form" hidden novalidate>
+        <section>
+          <h2>Calendars</h2>
+          <p class="hint">
+            Each calendar is an iCal address. In Google Calendar: the calendar's settings, then
+            <em>Integrate calendar</em>, then <em>Secret address in iCal format</em>. A saved address is
+            never shown again; to change one, remove it and add the new address.
+          </p>
+          <ul id="calendars"></ul>
+          <div class="add">
+            <label for="new-url">Add a calendar</label>
+            <div class="row">
+              <input id="new-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…/basic.ics" />
+              <button type="button" id="add">Add</button>
+            </div>
+            <p id="add-status" class="status" role="status"></p>
+          </div>
+        </section>
+
+        <section>
+          <h2>Location</h2>
+          <p class="hint">Used for the weather and for weather alerts.</p>
+          <div class="fields">
+            <label>Latitude <input name="latitude" inputmode="decimal" required /></label>
+            <label>Longitude <input name="longitude" inputmode="decimal" required /></label>
+            <label>Time zone <input name="timezone" autocomplete="off" spellcheck="false" list="zones" required /></label>
+            <datalist id="zones"></datalist>
+          </div>
+        </section>
+
+        <section>
+          <h2>Display</h2>
+          <div class="fields">
+            <label>
+              Units
+              <select name="units">
+                <option value="imperial">°F, mph</option>
+                <option value="metric">°C, km/h</option>
+              </select>
+            </label>
+            <label>Days of agenda <input name="calendarDays" type="number" min="1" max="14" step="1" required /></label>
+            <label>Seconds per photo <input name="photoIntervalSeconds" type="number" min="5" max="86400" step="1" required /></label>
+          </div>
+        </section>
+
+        <footer>
+          <button type="submit" id="save">Save</button>
+          <p id="save-status" class="status" role="status"></p>
+        </footer>
+      </form>
+
+      <p id="loading" class="status" role="status">Loading…</p>
+    </main>
+  </body>
+</html>

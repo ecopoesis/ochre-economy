@@ -8,7 +8,7 @@ server on the home network builds the page.
 |---|---|---|
 | [`dashboard/`](dashboard/) | The web server and the page: a grid of independent widgets | [dashboard/README.md](dashboard/README.md) |
 | [`pi/`](pi/) | The Raspberry Pi OS image that boots straight into the page | [pi/README.md](pi/README.md) |
-| [`deploy/`](deploy/) | Running the server as staging and production stacks, and promoting between them | [deploy/README.md](deploy/README.md) |
+| [`deploy/`](deploy/) | Running the server as staging and production stacks, promoting between them, and the management page for calendars and location | [deploy/README.md](deploy/README.md) |
 
 ## How the pieces fit
 

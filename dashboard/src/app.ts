@@ -5,7 +5,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { DataCache } from "./cache.ts";
 import type { Dashboard, DashboardStore, WidgetConfig } from "./config.ts";
-import type { WidgetContext, WidgetProvider } from "./types.ts";
+import { checkFeed, webAddress, type SettingsStore } from "./settings.ts";
+import { SettingsError, type WidgetContext, type WidgetProvider } from "./types.ts";
 
 export interface AppOptions {
   store: DashboardStore;
@@ -20,6 +21,13 @@ export interface AppOptions {
   buildId: string;
   userAgent: string;
   defaultDashboard?: string;
+  /** Household settings edited at /manage. Without it the management page is not served. */
+  settings?: SettingsStore;
+  /**
+   * The hostname the management page is served on; its root opens the page. Management
+   * is refused under any other name except localhost.
+   */
+  managementHost?: string;
   log(message: string): void;
 }
 
@@ -70,7 +78,13 @@ export function createApp(opts: AppOptions): (req: IncomingMessage, res: ServerR
   }
 
   /** Serve a file from under `root`, refusing anything that resolves outside it. */
-  async function file(res: ServerResponse, root: string, relative: string, maxAge = 0): Promise<void> {
+  async function file(
+    res: ServerResponse,
+    root: string,
+    relative: string,
+    maxAge = 0,
+    extra: Record<string, string> = {},
+  ): Promise<void> {
     const base = resolve(root);
     const target = resolve(base, relative);
     if (target !== base && !target.startsWith(base + sep)) throw new HttpError(404, "not found");
@@ -82,7 +96,7 @@ export function createApp(opts: AppOptions): (req: IncomingMessage, res: ServerR
     } catch {
       throw new HttpError(404, "not found");
     }
-    const headers: Record<string, string> = { "Content-Type": type };
+    const headers: Record<string, string> = { "Content-Type": type, ...extra };
     if (maxAge > 0) headers["Cache-Control"] = `public, max-age=${maxAge}, immutable`;
     send(res, 200, body, headers);
   }
@@ -185,8 +199,83 @@ export function createApp(opts: AppOptions): (req: IncomingMessage, res: ServerR
     });
   }
 
+  /**
+   * Refuse writes that a page on another site could have triggered. There is no login
+   * (this is a home-network tool), so without this any web page open on a household
+   * computer could silently change the settings.
+   */
+  /**
+   * Management answers only under its own hostname (or localhost). Without this, a hostile
+   * site could point a name of its own at this server's address (DNS rebinding) and the
+   * browser would treat its requests as same-origin.
+   */
+  function requireManagementHost(req: IncomingMessage): void {
+    const host = (req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
+    const allowed = ["localhost", "127.0.0.1", "[::1]", opts.managementHost?.toLowerCase()];
+    if (!allowed.includes(host)) {
+      throw new HttpError(403, opts.managementHost ? `settings are managed at ${opts.managementHost}` : "settings are not managed under this name");
+    }
+  }
+
+  function requireSameOrigin(req: IncomingMessage): void {
+    if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) throw new HttpError(415, "send JSON");
+    const site = req.headers["sec-fetch-site"];
+    if (site !== undefined) {
+      if (site !== "same-origin") throw new HttpError(403, "cross-site request refused");
+      return;
+    }
+    const origin = req.headers.origin;
+    if (origin !== undefined) {
+      let host = "";
+      try {
+        host = new URL(origin).host;
+      } catch {
+        // falls through to the refusal below
+      }
+      if (host !== req.headers.host) throw new HttpError(403, "cross-site request refused");
+    }
+  }
+
+  async function readJson(req: IncomingMessage): Promise<unknown> {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > 100_000) throw new HttpError(413, "request too large");
+      chunks.push(chunk);
+    }
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      throw new HttpError(400, "the request was not valid JSON");
+    }
+  }
+
+  /** The management API. Calendar addresses go in but never come back out. */
+  async function manage(req: IncomingMessage, res: ServerResponse, path: string, settings: SettingsStore): Promise<void> {
+    requireManagementHost(req);
+    if (path === "/api/manage/settings" && req.method === "GET") return json(res, 200, settings.view());
+    if (path === "/api/manage/settings" && req.method === "PUT") {
+      requireSameOrigin(req);
+      try {
+        return json(res, 200, settings.save(await readJson(req)));
+      } catch (err) {
+        if (err instanceof SettingsError) throw new HttpError(400, err.message);
+        throw err;
+      }
+    }
+    if (path === "/api/manage/check" && req.method === "POST") {
+      requireSameOrigin(req);
+      const body = ((await readJson(req)) ?? {}) as { id?: unknown; url?: unknown };
+      let target = typeof body.id === "string" ? settings.calendarUrl(body.id) : undefined;
+      if (typeof body.url === "string" && body.url.trim()) target = webAddress(body.url);
+      if (!target || !/^https?:\/\//i.test(target)) return json(res, 200, { ok: false, problem: "Paste the calendar's iCal address first" });
+      return json(res, 200, await checkFeed(target, opts.userAgent));
+    }
+    throw new HttpError(404, "not found");
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "method not allowed");
     const url = new URL(req.url ?? "/", "http://localhost");
     let path: string;
     try {
@@ -195,6 +284,22 @@ export function createApp(opts: AppOptions): (req: IncomingMessage, res: ServerR
       throw new HttpError(400, "bad path");
     }
 
+    if (opts.settings && path.startsWith("/api/manage/")) return manage(req, res, path, opts.settings);
+    if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "method not allowed");
+
+    if (opts.settings && path === "/manage") {
+      requireManagementHost(req);
+      // Never inside another site's frame: a framed page's clicks count as same-origin.
+      return file(res, opts.webDir, "manage/index.html", 0, {
+        "X-Frame-Options": "DENY",
+        "Content-Security-Policy": "frame-ancestors 'none'",
+      });
+    }
+    if (opts.settings && path === "/" && opts.managementHost && req.headers.host?.replace(/:\d+$/, "").toLowerCase() === opts.managementHost.toLowerCase()) {
+      res.writeHead(302, { Location: "/manage", "Cache-Control": "no-cache" });
+      res.end();
+      return;
+    }
     if (path === "/") return index(res);
     if (path === "/healthz") return json(res, 200, { ok: true });
     if (path === "/api/version") return json(res, 200, { version: version() });

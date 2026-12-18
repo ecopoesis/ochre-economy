@@ -14,10 +14,11 @@ npm run check        # type check + tests
 
 ```
 dashboards/<name>.yaml   one file per screen, served at /d/<name>
-src/                     core: config, cache, routing        (you rarely touch this)
+src/                     core: config, settings, cache, routing   (you rarely touch this)
 src/widgets/<type>.ts    a widget's server half: fetch and shape data
 web/core/                core: page bootstrap, widget base class, design tokens
 web/widgets/<type>.js    a widget's browser half: a custom element that renders the data
+web/manage/              the management page
 test/
 ```
 
@@ -46,8 +47,12 @@ widgets:
     settings: { ... }          # the widget's own options
 ```
 
-`${NAME}` and `${NAME:-default}` are filled from the environment. Use them for anything
-private. Saving the file reloads every page showing it.
+`${NAME}` and `${NAME:-default}` are filled from the household settings saved on the
+management page (`/manage`), which start out as the environment's values. Use them for
+anything private. `LATITUDE`, `LONGITUDE`, `TIMEZONE`, `UNITS`, `CALENDAR_DAYS` and
+`PHOTO_INTERVAL_SECONDS` are text; `CALENDARS` is the list of enabled calendars and is
+written as a whole value (`calendars: ${CALENDARS}`). Saving the file, or saving on the
+management page, reloads every page showing the dashboard.
 
 ## Widgets
 
@@ -147,4 +152,5 @@ Rules that keep the page healthy on a small computer that never restarts:
 | `/api/dashboards/<name>/widgets/<id>/data` | `{ data, fetchedAt, stale, error? }` |
 | `/api/dashboards/<name>/widgets/<id>/asset/<path>` | Binary sub-resources |
 | `/api/version` | Changes when the code or any dashboard file changes; pages poll it and reload |
+| `/manage` | The management page; `/api/manage/settings` (GET, PUT) and `/api/manage/check` (POST) behind it |
 | `/healthz` | Liveness |

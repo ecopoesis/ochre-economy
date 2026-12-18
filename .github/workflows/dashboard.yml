@@ -38,14 +38,21 @@ jobs:
       - name: Build the image and check it serves
         run: |
           docker compose build
-          mkdir -p "$RUNNER_TEMP/photos"
-          PHOTOS_VOLUME_DEVICE="$RUNNER_TEMP/photos" PORT=8770 docker compose up -d
+          mkdir -p "$RUNNER_TEMP/photos" "$RUNNER_TEMP/data"
+          chmod 777 "$RUNNER_TEMP/data"
+          export PHOTOS_VOLUME_DEVICE="$RUNNER_TEMP/photos" DATA_VOLUME_DEVICE="$RUNNER_TEMP/data" PORT=8770
+          docker compose up -d
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8770/healthz; then break; fi
             sleep 1
           done
           curl -fsS http://127.0.0.1:8770/api/dashboards/family > /dev/null
           curl -fsS http://127.0.0.1:8770/d/family > /dev/null
+          curl -fsS http://127.0.0.1:8770/manage > /dev/null
+          # Saving settings must work as the container's unprivileged user.
+          curl -fsS -X PUT -H 'Content-Type: application/json' http://127.0.0.1:8770/api/manage/settings \
+            -d '{"latitude":"42.36","longitude":"-71.06","timezone":"America/New_York","units":"imperial","calendarDays":4,"photoIntervalSeconds":60,"calendars":[]}' > /dev/null
+          test -s "$RUNNER_TEMP/data/settings.json"
       - name: Logs and teardown
         if: always()
         run: |

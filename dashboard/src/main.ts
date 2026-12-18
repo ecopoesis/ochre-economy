@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { createApp } from "./app.ts";
 import { DashboardStore } from "./config.ts";
 import { loadProviders } from "./registry.ts";
+import { SettingsStore } from "./settings.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const env = process.env;
@@ -34,7 +35,12 @@ const require = createRequire(import.meta.url);
 const fontsDir = join(dirname(require.resolve("@fontsource/varela-round/package.json")), "files");
 
 const providers = await loadProviders(join(root, "src", "widgets"));
-const store = new DashboardStore(resolve(env.DASHBOARDS_DIR ?? join(root, "dashboards")), env, log);
+const settings = new SettingsStore(join(resolve(env.DATA_DIR ?? join(root, ".data")), "settings.json"), env, log);
+const store = new DashboardStore(
+  resolve(env.DASHBOARDS_DIR ?? join(root, "dashboards")),
+  { get: () => settings.variables(), stamp: () => settings.stamp() },
+  log,
+);
 
 const app = createApp({
   store,
@@ -45,6 +51,8 @@ const app = createApp({
   buildId: sourceHash([join(root, "src"), join(root, "web")]),
   userAgent: env.HTTP_USER_AGENT || "ochre-economy-dashboard",
   defaultDashboard: env.DEFAULT_DASHBOARD || undefined,
+  settings,
+  managementHost: env.MANAGEMENT_HOST || undefined,
   log,
 });
 

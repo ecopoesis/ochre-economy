@@ -11,9 +11,9 @@ COPY web ./web
 COPY dashboards ./dashboards
 
 # A named volume mounted here inherits this ownership the first time it is created.
-RUN mkdir /cache && chown node:node /cache
+RUN mkdir /cache /data && chown node:node /cache /data
 
-ENV PORT=8000 CACHE_DIR=/cache
+ENV PORT=8000 CACHE_DIR=/cache DATA_DIR=/data
 USER node
 EXPOSE 8000
 
