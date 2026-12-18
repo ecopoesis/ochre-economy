@@ -15,6 +15,7 @@ set -u -o pipefail
 
 # Fixed so that the generated NetworkManager keyfile is byte-identical across
 # boots when the config has not changed.
+OCHRE_NM_STATE=/var/lib/NetworkManager/NetworkManager.state
 OCHRE_WIFI_UUID=6f636872-6500-4000-8000-000000000001
 BOOT_DIR=$(dirname "$OCHRE_BOOT_CONF")
 RUNTIME_UNIT_DIR=/run/systemd/system
@@ -71,6 +72,13 @@ apply_wifi() {
 	# Pi OS keeps wifi soft-blocked until a country is set; the block state is
 	# restored from disk at boot, so clear it every time.
 	rfkill unblock wifi 2>/dev/null || true
+	# The stock image also ships NetworkManager's own wifi switch off
+	# (WirelessEnabled=false) until a country is chosen. rfkill does not touch
+	# that; NetworkManager is not running yet, so flip it in its state file.
+	if grep -qs '^WirelessEnabled=false' "$OCHRE_NM_STATE"; then
+		sed -i 's/^WirelessEnabled=false/WirelessEnabled=true/' "$OCHRE_NM_STATE" &&
+			ochre_log "NetworkManager wifi switch turned on"
+	fi
 	if [ -z "$ssid" ]; then
 		if [ -e "$OCHRE_WIFI_FILE" ]; then
 			rm -f "$OCHRE_WIFI_FILE" && ochre_log "WIFI_SSID is empty; removed the ochre-wifi connection"
