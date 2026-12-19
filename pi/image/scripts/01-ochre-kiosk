@@ -32,6 +32,7 @@ apt-get install -y --no-install-recommends \
 	chromium \
 	kanshi \
 	wlopm \
+	ddcutil \
 	wlr-randr \
 	jq \
 	unattended-upgrades \
@@ -54,6 +55,11 @@ if ! id "$KIOSK_USER" >/dev/null 2>&1; then
 		--groups video,render,input,audio "$KIOSK_USER"
 fi
 usermod -p '!' "$KIOSK_USER"
+# ochre-screen puts the monitor into standby over DDC/CI, which is i2c. The
+# kiosk session restores the screen state itself when it starts, so the kiosk
+# user needs the bus too.
+getent group i2c >/dev/null || groupadd --system i2c
+usermod -aG i2c "$KIOSK_USER"
 
 log "installing kiosk files"
 cp -R "$ROOTFS_SRC"/. /

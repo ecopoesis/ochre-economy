@@ -1,0 +1,3 @@
+# Raspberry Pi OS ships this rule with raspi-config; keep it explicit so DDC/CI
+# works for the kiosk user whatever that package does.
+SUBSYSTEM=="i2c-dev", GROUP="i2c", MODE="0660"

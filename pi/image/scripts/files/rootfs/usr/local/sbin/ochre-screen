@@ -1,15 +1,22 @@
 #!/bin/bash
-# Turns the display on or off through the compositor, so the monitor sees no
-# signal and goes to sleep.
+# Turns the display on or off.
 #
 #   ochre-screen on|off   force a state (until the next scheduled change)
 #   ochre-screen auto     apply the state the SCREEN_OFF/SCREEN_ON schedule
 #                         wants right now (used by the timers and at kiosk start)
 #   ochre-screen status   show the power state of each output
 #
-# Uses wlopm (wlr-output-power-management), which labwc supports. That powers
-# the output down without removing it from the layout, so Chromium keeps its
-# size and nothing re-arranges when the screen comes back.
+# Two mechanisms, used together:
+#
+#  - DDC/CI: tells the monitor itself to go to standby over the HDMI cable's
+#    control channel. Stopping the signal alone is not enough for every
+#    monitor: some sit on a lit "searching for input" screen instead of
+#    sleeping.
+#  - wlopm (wlr-output-power-management, which labwc supports): powers the
+#    output down without removing it from the layout, so Chromium keeps its
+#    size, nothing re-arranges when the screen comes back, and nothing is
+#    rendered overnight. It is also the whole mechanism for a monitor without
+#    DDC/CI.
 
 set -u -o pipefail
 
@@ -53,14 +60,68 @@ in_session() {
 	fi
 }
 
+# The i2c bus of each connected HDMI output's DDC channel, e.g. "14".
+ddc_buses() {
+	local connector ddc
+	for connector in /sys/class/drm/card*-HDMI-A-*; do
+		[ "$(cat "$connector/status" 2>/dev/null)" = connected ] || continue
+		ddc=$(readlink "$connector/ddc" 2>/dev/null) || continue
+		case ${ddc##*/} in
+		i2c-[0-9]*) printf '%s\n' "${ddc##*/i2c-}" ;;
+		esac
+	done
+}
+
+# monitor_power on|off: VCP feature D6 (power mode), 1 = on, 4 = standby.
+# Returns 0 only if every monitor took the command. A sleeping monitor often
+# ignores the first message on its control channel, so waking is retried until
+# the monitor reports that it is on.
+monitor_power() {
+	local state=$1 bus buses reply ok rc=0
+	command -v ddcutil >/dev/null || return 1
+	buses=$(ddc_buses)
+	[ -n "$buses" ] || return 1
+	for bus in $buses; do
+		ok=0
+		for _ in 1 2 3 4 5 6 7 8; do
+			if [ "$state" = off ]; then
+				ddcutil --bus "$bus" --noverify setvcp D6 4 >/dev/null 2>&1 && ok=1
+			else
+				ddcutil --bus "$bus" --noverify setvcp D6 1 >/dev/null 2>&1
+				sleep 2
+				reply=$(ddcutil --bus "$bus" getvcp D6 2>/dev/null) || reply=""
+				case $reply in
+				*sl=0x01*) ok=1 ;;
+				esac
+			fi
+			[ "$ok" = 1 ] && break
+			sleep 2
+		done
+		if [ "$ok" != 1 ]; then
+			ochre_log "monitor on i2c-$bus did not accept power $state over DDC/CI"
+			rc=1
+		fi
+	done
+	return "$rc"
+}
+
 set_power() {
-	local state=$1
-	if in_session wlopm "--$state" '*'; then
+	local state=$1 rc=0
+	if [ "$state" = off ]; then
+		# Monitor first, while it still has a picture and is listening.
+		monitor_power off || ochre_log "no DDC/CI standby; relying on the signal going away"
+		in_session wlopm --off '*' || rc=1
+	else
+		# Signal first, so the monitor wakes to a picture, not to "no input".
+		in_session wlopm --on '*' || rc=1
+		monitor_power on || true
+	fi
+	if [ "$rc" -eq 0 ]; then
 		ochre_log "screen $state"
 	else
 		ochre_log "failed to turn screen $state"
-		return 1
 	fi
+	return "$rc"
 }
 
 [ $# -eq 1 ] || usage
