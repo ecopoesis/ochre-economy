@@ -75,6 +75,9 @@ export default class AlertsWidget extends OchreWidget {
   #shown = "";
   /** @type {ResizeObserver | undefined} */
   #resize;
+  /** Watches the text itself: it rewraps when the font arrives, which does not change the box's own size. */
+  /** @type {ResizeObserver | undefined} */
+  #rewrap;
   /** @type {Alert[]} */
   #alerts = [];
   /** Index of the alert on show, and the box size its scrolling was worked out for. */
@@ -94,6 +97,7 @@ export default class AlertsWidget extends OchreWidget {
     // The box has no size until it has alerts, and its text rewraps when its width changes or the font loads.
     this.#resize = new ResizeObserver(() => this.#fit());
     this.#resize.observe(this);
+    this.#rewrap = new ResizeObserver(() => this.#fit(true));
     void document.fonts?.ready.then(() => this.#fit(true));
     // The server only drops ended alerts when it loads; between loads (or while the NWS is
     // unreachable and the last data is served) the clock decides.
@@ -104,6 +108,7 @@ export default class AlertsWidget extends OchreWidget {
     clearInterval(this.#clock);
     this.#stop();
     this.#resize?.disconnect();
+    this.#rewrap?.disconnect();
   }
 
   /** @param {{alerts: Alert[]}} _data */
@@ -131,6 +136,8 @@ export default class AlertsWidget extends OchreWidget {
     this.#stop();
     this.#current = 0;
     this.setContent(html`${alerts.map((a, i) => this.#alert(a, i))}`);
+    this.#rewrap?.disconnect();
+    for (const track of this.root.querySelectorAll(".track")) this.#rewrap?.observe(track);
     this.#fit(true);
   }
 
