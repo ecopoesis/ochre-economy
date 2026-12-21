@@ -1,22 +1,33 @@
 // @ts-check
-// Alerts: a red box above the weather with the active alerts scrolling right to
-// left in a seamless loop. With no alerts it takes no space at all.
+// Alerts: a translucent red box showing one active alert at a time: its name large and
+// fixed at the top, and under it what the National Weather Service says (what, where,
+// when, impacts, what to do). With no alerts it takes no space at all.
 //
-// The text is laid out as one "unit" (every alert plus a trailing gap) repeated
-// enough times to cover the box twice over, and the whole track slides left by
-// exactly one unit's width. Because the loop point is a whole unit, it is
-// invisible, and because the speed is a fixed distance per second the duration
-// is the unit's width divided by that speed, so long and short text scroll alike.
-// `contain: inline-size` keeps the (very wide) track from widening the grid column
-// the box shares with the weather widget.
-// Only `transform` is animated, so the Raspberry Pi's GPU does the work.
+// The box is sized to show each alert's name with its what and where (never taller than
+// `maxHeight`). The rest of the details wait below: the text rests for a
+// moment, slide up until their end is in view, rest again, and then the box fades to the
+// next alert (or back to the top when there is only one). The name never scrolls, so a
+// glance always says which alert this is.
+// Every alert is laid out in the same grid cell and only one is opaque, so the box is as
+// tall as the tallest alert and the rest of the screen does not move when they change.
+// Only `transform` and `opacity` are animated, so the Raspberry Pi's GPU does the work.
 
 import { html, OchreWidget } from "../core/widget.js";
 
-/** Scroll speed, in rem per second (rem is a fixed fraction of the screen). */
-const SPEED_REM_PER_SECOND = 5;
+/** Scroll speed, in rem per second (rem is a fixed fraction of the screen): about a line every three seconds. */
+const SPEED_REM_PER_SECOND = 0.6;
+/** Rest at the top and at the bottom of text that scrolls. */
+const HOLD_MS = 5_000;
+/** How long an alert that fits without scrolling stays up when others are waiting. */
+const DWELL_MS = 20_000;
+/** Must match the opacity transition below. */
+const FADE_MS = 600;
 
 /**
+ * @typedef {object} Section
+ * @property {string} label "What", "Where", ...; empty for plain text
+ * @property {string} text paragraphs, one per line
+ *
  * @typedef {object} Alert
  * @property {string} id
  * @property {string} event
@@ -24,6 +35,8 @@ const SPEED_REM_PER_SECOND = 5;
  * @property {string} severity
  * @property {string | null} ends ISO time
  * @property {string} area
+ * @property {Section[]} [sections]
+ * @property {string} [instruction]
  */
 
 /**
@@ -41,15 +54,21 @@ export function activeAlerts(alerts, nowMs) {
 
 export default class AlertsWidget extends OchreWidget {
   static styles = `
-    :host { display: block; contain: inline-size; background: var(--alert); font-size: 1.6rem; line-height: 1; }
+    :host { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--alert); max-height: var(--max-height, 20rem); font-size: 1.25rem; line-height: 1.4; }
     :host(:not([active])) { display: none; }
-    .track { display: flex; width: max-content; padding: 0.7rem 0; white-space: nowrap; will-change: transform; animation: scroll var(--duration, 30s) linear infinite; }
-    .unit { display: flex; flex: none; align-items: center; }
-    .item { flex: none; }
-    .event { font-weight: bold; }
-    .sep { flex: none; width: 0.55rem; height: 0.55rem; margin: 0 2.2rem; border-radius: 50%; background: currentColor; }
-    @keyframes scroll { to { transform: translateX(var(--shift, -50%)); } }
-    @media (prefers-reduced-motion: reduce) { .track { animation: none; } }
+    .alert { grid-area: 1 / 1; display: flex; flex-direction: column; min-height: 0; padding: 0.9rem 1.4rem 1rem; opacity: 0; transition: opacity 0.6s; }
+    .alert.on { opacity: 1; }
+    .title { flex: none; display: flex; align-items: baseline; gap: 1.2rem; padding-bottom: 0.6rem; line-height: 1.15; }
+    .event { margin: 0; font-size: 2.3rem; font-weight: bold; }
+    .until { flex: 1; font-size: 1.25rem; color: var(--text-dim); }
+    .count { font-size: 1rem; color: var(--text-dim); }
+    .body { flex: 1; min-height: 0; overflow: hidden; }
+    .track { will-change: transform; }
+    .area { margin: 0 0 0.6rem; color: var(--text-dim); }
+    .parts { display: grid; grid-template-columns: min-content 1fr; gap: 0.55rem 1.2rem; }
+    .label { margin: 0; padding-top: 0.28em; font-size: 0.78em; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.3; color: var(--text-dim); }
+    .text { margin: 0; min-width: 0; white-space: pre-line; overflow-wrap: break-word; }
+    .text.wide { grid-column: 1 / -1; }
   `;
 
   /** What is on screen, as text; a refresh with the same text leaves the animation alone. */
@@ -58,24 +77,32 @@ export default class AlertsWidget extends OchreWidget {
   #resize;
   /** @type {Alert[]} */
   #alerts = [];
-  /** Repetitions of the unit currently in the track, and the unit width the loop was last set for. */
-  #copies = 0;
-  #unitWidth = 0;
+  /** Index of the alert on show, and the box size its scrolling was worked out for. */
+  #current = 0;
+  #size = "";
   /** @type {number | undefined} */
-  #timer;
+  #clock;
+  /** The step waiting to happen: a rest that ends, or a fade that finishes. */
+  /** @type {number | undefined} */
+  #pending;
+  /** @type {Animation | undefined} */
+  #animation;
 
   connected() {
-    // The box has no size until it has alerts, so watch it for the moment it gets one (and for font loading).
+    const max = Number(this.settings.maxHeight);
+    if (Number.isFinite(max) && max > 0) this.style.setProperty("--max-height", `${max}rem`);
+    // The box has no size until it has alerts, and its text rewraps when its width changes or the font loads.
     this.#resize = new ResizeObserver(() => this.#fit());
     this.#resize.observe(this);
-    void document.fonts?.ready.then(() => this.#fit());
+    void document.fonts?.ready.then(() => this.#fit(true));
     // The server only drops ended alerts when it loads; between loads (or while the NWS is
     // unreachable and the last data is served) the clock decides.
-    this.#timer = setInterval(() => this.#update(), 60_000);
+    this.#clock = setInterval(() => this.#update(), 60_000);
   }
 
   disconnected() {
-    clearInterval(this.#timer);
+    clearInterval(this.#clock);
+    this.#stop();
     this.#resize?.disconnect();
   }
 
@@ -84,33 +111,35 @@ export default class AlertsWidget extends OchreWidget {
     this.#update();
   }
 
+  #stop() {
+    clearTimeout(this.#pending);
+    this.#pending = undefined;
+    this.#animation?.cancel();
+    this.#animation = undefined;
+  }
+
   #update() {
     /** @type {{alerts?: Alert[]} | null} */
     const data = this.data;
     if (!data) return;
     const alerts = activeAlerts(data.alerts ?? [], Date.now());
-    const key = JSON.stringify(alerts.map((a) => this.#text(a)));
+    const key = JSON.stringify(alerts.map((a) => [a.event, this.#until(a), a.area, a.sections, a.instruction]));
     this.toggleAttribute("active", alerts.length > 0);
     if (key === this.#shown) return;
     this.#shown = key;
     this.#alerts = alerts;
-    this.#copies = 0;
-    this.#unitWidth = 0;
-    if (alerts.length === 0) {
-      this.setContent(html``);
-      return;
-    }
-    this.#build(1);
-    this.#fit();
+    this.#stop();
+    this.#current = 0;
+    this.setContent(html`${alerts.map((a, i) => this.#alert(a, i))}`);
+    this.#fit(true);
   }
 
   /**
-   * What one alert says: its name, and when it stops if the NWS says.
+   * When the alert stops, if the NWS says: "until 7:00 PM", or "until Fri 7:00 AM" on another day.
    * @param {Alert} alert
-   * @returns {{event: string, until: string}}
    */
-  #text(alert) {
-    if (!alert.ends) return { event: alert.event, until: "" };
+  #until(alert) {
+    if (!alert.ends) return "";
     const { locale, timezone } = this.dashboard;
     const end = new Date(alert.ends);
     const dayKey = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, dateStyle: "short" });
@@ -119,42 +148,105 @@ export default class AlertsWidget extends OchreWidget {
       dayKey.format(end) === dayKey.format(new Date())
         ? ""
         : `${new Intl.DateTimeFormat(locale, { timeZone: timezone, weekday: "short" }).format(end)} `;
-    return { event: alert.event, until: ` until ${weekday}${clock}` };
+    return `until ${weekday}${clock}`;
   }
 
   /**
-   * Lay the track out with `copies` repetitions of the unit.
-   * @param {number} copies
+   * @param {Alert} alert
+   * @param {number} index
    */
-  #build(copies) {
-    const unit = html`<div class="unit">${this.#alerts.map((a) => {
-      const { event, until } = this.#text(a);
-      return html`<span class="item"><span class="event">${event}</span>${until}</span><span class="sep"></span>`;
-    })}</div>`;
-    this.setContent(html`<div class="track">${Array.from({ length: copies }, () => unit)}</div>`);
-    this.#copies = copies;
+  #alert(alert, index) {
+    const sections = [...(alert.sections ?? [])];
+    if (alert.instruction) sections.push({ label: "", text: alert.instruction });
+    // The NWS's own "Where" is clearer than its list of zone names; show that list only without one.
+    const hasWhere = sections.some((s) => s.label.toLowerCase() === "where");
+    const total = this.#alerts.length;
+    return html`<section class="alert">
+      <div class="title">
+        <h2 class="event">${alert.event}</h2>
+        <span class="until">${this.#until(alert)}</span>
+        ${total > 1 && html`<span class="count">${index + 1} of ${total}</span>`}
+      </div>
+      <div class="body">
+        <div class="track">
+          ${!hasWhere && alert.area && html`<p class="area">${alert.area}</p>`}
+          <div class="parts">
+            ${sections.map((s) =>
+              s.label
+                ? html`<p class="label">${s.label}</p>
+                    <p class="text" data-label="${s.label.toLowerCase()}">${s.text}</p>`
+                : html`<p class="text wide">${s.text}</p>`,
+            )}
+          </div>
+        </div>
+      </div>
+    </section>`;
   }
 
-  /** Measure one unit, repeat it enough to cover the box, and set the loop distance and duration. */
-  #fit() {
+  /**
+   * Start the current alert again if the box changed size (its text rewrapped), or regardless.
+   * @param {boolean} [force]
+   */
+  #fit(force = false) {
     if (this.#alerts.length === 0) return;
-    const width = this.clientWidth;
-    let unit = /** @type {HTMLElement | null} */ (this.root.querySelector(".unit"));
-    if (!unit || width === 0) return;
-    let unitWidth = unit.getBoundingClientRect().width;
-    if (unitWidth === 0) return;
-    // One unit more than the box is wide, so the slide never exposes an empty end.
-    const copies = Math.max(2, Math.ceil(width / unitWidth) + 1);
-    if (copies !== this.#copies) {
-      this.#build(copies);
-      unit = /** @type {HTMLElement} */ (this.root.querySelector(".unit"));
-      unitWidth = unit.getBoundingClientRect().width;
+    if (this.clientWidth === 0 || (!force && `${this.clientWidth}x${this.clientHeight}` === this.#size)) return;
+    this.#stop();
+    this.#measure();
+    // Recorded after measuring, which changes the box's height: that change must not start this again.
+    this.#size = `${this.clientWidth}x${this.clientHeight}`;
+    this.#show(this.#current);
+  }
+
+  /**
+   * Give each alert's details a window that ends exactly under its "where" (or its second
+   * part, when the text is not in the usual layout), so the box never cuts a line in half.
+   * Call with nothing moving: positions are read from the text at rest.
+   */
+  #measure() {
+    for (const section of this.root.querySelectorAll(".alert")) {
+      const body = /** @type {HTMLElement} */ (section.querySelector(".body"));
+      const track = /** @type {HTMLElement} */ (section.querySelector(".track"));
+      const texts = /** @type {HTMLElement[]} */ ([...section.querySelectorAll(".text")]);
+      const last = texts.find((t) => t.dataset.label === "where") ?? texts[1] ?? texts[0];
+      body.style.maxHeight = last ? `${last.getBoundingClientRect().bottom - track.getBoundingClientRect().top}px` : "";
     }
-    if (unitWidth === this.#unitWidth) return;
-    this.#unitWidth = unitWidth;
-    const track = /** @type {HTMLElement} */ (this.root.querySelector(".track"));
+  }
+
+  /**
+   * Bring one alert up and set its details moving if they do not fit.
+   * @param {number} index
+   */
+  #show(index) {
+    this.#stop();
+    const sections = /** @type {HTMLElement[]} */ ([...this.root.querySelectorAll(".alert")]);
+    const section = sections[index];
+    if (!section) return;
+    this.#current = index;
+    sections.forEach((s, i) => s.classList.toggle("on", i === index));
+    const body = /** @type {HTMLElement} */ (section.querySelector(".body"));
+    const track = /** @type {HTMLElement} */ (section.querySelector(".track"));
+    const overflow = track.getBoundingClientRect().height - body.getBoundingClientRect().height;
+    const more = this.#alerts.length > 1;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Half a pixel of slack: fractional heights must not set text that fits moving.
+    if (overflow <= 0.5 || still) {
+      if (more) this.#pending = setTimeout(() => this.#next(), DWELL_MS);
+      return;
+    }
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    track.style.setProperty("--shift", `${-unitWidth}px`);
-    track.style.setProperty("--duration", `${unitWidth / (SPEED_REM_PER_SECOND * rem)}s`);
+    this.#animation = track.animate([{ transform: "translateY(0)" }, { transform: `translateY(${-overflow}px)` }], {
+      duration: (overflow / (SPEED_REM_PER_SECOND * rem)) * 1000,
+      delay: HOLD_MS,
+      endDelay: HOLD_MS,
+      fill: "both",
+    });
+    this.#animation.onfinish = () => this.#next();
+  }
+
+  /** Fade the current alert out, then bring up the one after it (itself, from the top, when it is the only one). */
+  #next() {
+    const index = this.#current;
+    this.root.querySelectorAll(".alert")[index]?.classList.remove("on");
+    this.#pending = setTimeout(() => this.#show((index + 1) % this.#alerts.length), FADE_MS);
   }
 }

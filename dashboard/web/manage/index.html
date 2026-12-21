@@ -42,6 +42,17 @@
             <label>Time zone <input name="timezone" autocomplete="off" spellcheck="false" list="zones" required /></label>
             <datalist id="zones"></datalist>
           </div>
+          <div class="fields">
+            <label>
+              Extra alert zones
+              <input name="alertZones" autocomplete="off" spellcheck="false" placeholder="PZZ135" />
+            </label>
+          </div>
+          <p class="hint">
+            Optional. Alerts for the exact location always show. Add National Weather Service zone codes, separated by
+            spaces, to also show alerts for nearby waters or a neighbouring area: marine warnings never cover a point on
+            land. Codes are on the zone maps at weather.gov.
+          </p>
         </section>
 
         <section>

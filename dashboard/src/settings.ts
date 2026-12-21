@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { SettingsError } from "./types.ts";
+import { parseZones } from "./widgets/alerts.ts";
 
 // Household settings that change without a deploy: which calendars, where the house is.
 // They are edited on the management page, kept in one JSON file, and reach dashboards
@@ -23,6 +24,8 @@ export interface Settings {
   longitude: string;
   timezone: string;
   units: "imperial" | "metric";
+  /** Extra NWS zone codes for weather alerts, separated by spaces; may be empty. */
+  alertZones: string;
   calendarDays: number;
   photoIntervalSeconds: number;
   calendars: StoredCalendar[];
@@ -113,6 +116,15 @@ function unitsOf(raw: unknown): "imperial" | "metric" {
   return raw;
 }
 
+function alertZonesOf(raw: unknown): string {
+  if (raw !== undefined && raw !== null && typeof raw !== "string") throw new SettingsError("Extra alert zones must be text");
+  try {
+    return parseZones(raw ?? "").join(" ");
+  } catch (err) {
+    throw new SettingsError(`Extra alert ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 function colorOf(raw: unknown, where: string): string {
   const color = typeof raw === "string" ? raw.trim() : "";
   if (color && !/^#[0-9a-fA-F]{6}$/.test(color)) throw new SettingsError(`${where}: the colour must look like #3b82f6`);
@@ -131,6 +143,7 @@ const FIELDS: { [K in Exclude<keyof Settings, "calendars">]: (raw: unknown) => S
   longitude: (raw) => String(numberIn(raw, "Longitude", -180, 180)),
   timezone: timezoneOf,
   units: unitsOf,
+  alertZones: alertZonesOf,
   calendarDays: (raw) => numberIn(raw, "Days shown", 1, 14, true),
   photoIntervalSeconds: (raw) => numberIn(raw, "Seconds per photo", 5, 86_400, true),
 };
@@ -175,6 +188,18 @@ function sanitise(doc: Record<string, unknown>, problems: string[]): Partial<Set
   return out;
 }
 
+/** From the environment, keep the codes that are valid: one typo must not drop the rest. */
+function envZones(raw: string | undefined): string {
+  const codes = (raw ?? "").split(/[\s,]+/).filter((code) => {
+    try {
+      return parseZones(code).length > 0;
+    } catch {
+      return false;
+    }
+  });
+  return parseZones(codes.slice(0, 10)).join(" ");
+}
+
 /** Defaults taken from the environment, used for anything not yet saved. */
 function fromEnv(env: Env): Settings {
   const num = (v: string | undefined, fallback: number) => (v && Number.isFinite(Number(v)) ? Number(v) : fallback);
@@ -183,6 +208,7 @@ function fromEnv(env: Env): Settings {
     longitude: env.LONGITUDE ?? "",
     timezone: env.TIMEZONE || "America/New_York",
     units: env.UNITS === "metric" ? "metric" : "imperial",
+    alertZones: envZones(env.ALERT_ZONES),
     calendarDays: num(env.CALENDAR_DAYS, 4),
     photoIntervalSeconds: num(env.PHOTO_INTERVAL_SECONDS, 60),
     calendars: [...new Set((env.CALENDAR_URLS ?? "").split(/[\s,]+/).filter(Boolean).map(webAddress))].map((url) => ({
@@ -269,6 +295,7 @@ export class SettingsStore {
       LONGITUDE: s.longitude,
       TIMEZONE: s.timezone,
       UNITS: s.units,
+      ALERT_ZONES: s.alertZones,
       CALENDAR_DAYS: String(s.calendarDays),
       PHOTO_INTERVAL_SECONDS: String(s.photoIntervalSeconds),
       CALENDARS: s.calendars
@@ -304,6 +331,8 @@ export class SettingsStore {
       longitude: FIELDS.longitude(raw.longitude),
       timezone: FIELDS.timezone(raw.timezone),
       units: FIELDS.units(raw.units),
+      // A page loaded before this field existed does not send it: keep what is saved.
+      alertZones: raw.alertZones === undefined ? this.current().alertZones : FIELDS.alertZones(raw.alertZones),
       calendarDays: FIELDS.calendarDays(raw.calendarDays),
       photoIntervalSeconds: FIELDS.photoIntervalSeconds(raw.photoIntervalSeconds),
       calendars,

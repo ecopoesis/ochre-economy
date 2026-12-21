@@ -44,6 +44,7 @@ with secrets as `NAME=[[VARIABLE]]`). Staging and production can share the same 
 | `BIND_ADDRESS` | no | Host address the port is published on. Default: all. |
 | `DATA_VOLUME_DEVICE` | no | Host folder for saved settings. Default `/opt/containers/ochre-economy/data`. |
 | `LATITUDE`, `LONGITUDE` | no | Starting location, until one is saved on the management page. |
+| `ALERT_ZONES` | no | Starting extra weather-alert zones (NWS zone codes separated by spaces), until saved on the management page. |
 | `CALENDAR_URLS` | no | Starting calendars (addresses separated by spaces or commas), until the list is saved on the management page. **Secret.** |
 | `PHOTOS_VOLUME_TYPE`, `_OPTS`, `_DEVICE` | no | Where the photos are. Default: the host folder `/opt/containers/ochre-economy/photos`. |
 | `DEFAULT_DASHBOARD` | no | Which dashboard `/` opens once there is more than one. |

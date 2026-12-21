@@ -125,11 +125,25 @@ describe("SettingsStore", () => {
     assert.deepEqual(settings.current().calendars.map((c) => c.url), ["https://example.com/a.ics", "https://example.com/b.ics"]);
   });
 
+  test("extra alert zones: tidied when saved, empty when not sent, offered to dashboards", () => {
+    const { settings } = store({ ALERT_ZONES: "pzz100" });
+    assert.equal(settings.current().alertZones, "PZZ100");
+    assert.equal(settings.save({ ...VALID, alertZones: " pzz135, PZZ134 ", calendars: [] }).alertZones, "PZZ135 PZZ134");
+    assert.equal(settings.variables().ALERT_ZONES, "PZZ135 PZZ134");
+    // A page loaded before the field existed does not send it: the saved zones stay.
+    assert.equal(settings.save({ ...VALID, calendars: [] }).alertZones, "PZZ135 PZZ134");
+    assert.equal(settings.save({ ...VALID, alertZones: "", calendars: [] }).alertZones, "");
+    assert.equal(store({ ALERT_ZONES: "not a zone" }).settings.current().alertZones, "");
+    assert.equal(store({ ALERT_ZONES: "pzz135 harbour,PZZ134" }).settings.current().alertZones, "PZZ135 PZZ134");
+  });
+
   const bad: [string, Record<string, unknown>, RegExp][] = [
     ["latitude out of range", { latitude: "91" }, /Latitude must be/],
     ["longitude not a number", { longitude: "west" }, /Longitude must be/],
     ["unknown time zone", { timezone: "Mars/Olympus" }, /not a known zone/],
     ["bad units", { units: "kelvin" }, /Units must be/],
+    ["alert zone that is not a code", { alertZones: "harbor" }, /Extra alert zones: "harbor" is not an NWS zone code/],
+    ["alert zones that are not text", { alertZones: ["PZZ135"] }, /Extra alert zones must be text/],
     ["fractional days", { calendarDays: 2.5 }, /whole number/],
     ["interval too long for a timer", { photoIntervalSeconds: 9e6 }, /Seconds per photo/],
     ["calendar without an address", { calendars: [{ name: "x" }] }, /paste the calendar/],

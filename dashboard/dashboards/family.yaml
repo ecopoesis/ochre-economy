@@ -13,7 +13,7 @@ grid:
   rows: [1fr, auto, auto]
   areas:
     - calendar calendar
-    - .        alerts
+    - alerts   alerts
     - clock    weather
 
 widgets:
@@ -39,6 +39,8 @@ widgets:
     settings:
       latitude: ${LATITUDE}
       longitude: ${LONGITUDE}
+      # Nearby waters or neighbouring zones, from the management page.
+      zones: ${ALERT_ZONES:-}
 
   - type: clock
     area: clock

@@ -182,7 +182,7 @@ async function addCalendar() {
 
 /** @param {any} settings the server's view of the settings */
 function show(settings) {
-  for (const key of ["latitude", "longitude", "timezone", "units", "calendarDays", "photoIntervalSeconds"]) {
+  for (const key of ["latitude", "longitude", "timezone", "units", "alertZones", "calendarDays", "photoIntervalSeconds"]) {
     /** @type {HTMLInputElement} */ (form.elements.namedItem(key)).value = String(settings[key] ?? "");
   }
   calendars = settings.calendars.map((/** @type {Calendar} */ c) => ({ ...c }));
@@ -204,6 +204,7 @@ async function save() {
       longitude: value("longitude"),
       timezone: value("timezone"),
       units: value("units"),
+      alertZones: value("alertZones"),
       calendarDays: value("calendarDays"),
       photoIntervalSeconds: value("photoIntervalSeconds"),
       calendars: calendars.map((c) => ({ id: c.id, url: c.url, name: c.name, color: c.color, enabled: c.enabled })),
