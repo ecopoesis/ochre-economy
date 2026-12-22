@@ -10,7 +10,9 @@ export interface AlertsSettings {
   longitude: number;
   /** Extra NWS zone codes (e.g. a marine zone) whose alerts are shown as well. */
   zones: string[];
-  /** Tallest the box may grow, in rem. It normally shows the name, what and where, and scrolls the rest. */
+  /** Lines of text on show under the alert's name; the rest scrolls into view. */
+  lines: number;
+  /** Tallest the box may grow, in rem, whatever `lines` says. */
   maxHeight: number;
 }
 
@@ -74,6 +76,7 @@ export function parseSettings(raw: unknown): AlertsSettings {
     latitude: reqNumber(rec, "latitude", { min: -90, max: 90 }),
     longitude: reqNumber(rec, "longitude", { min: -180, max: 180 }),
     zones: parseZones(rec.zones),
+    lines: Math.round(optNumber(rec, "lines", 4, { min: 1, max: 30 })),
     maxHeight: optNumber(rec, "maxHeight", 20, { min: 4, max: 100 }),
   };
 }
@@ -204,7 +207,7 @@ export const provider: WidgetProvider<AlertsSettings, AlertsData> = {
   type: "alerts",
   ttlSeconds: 120,
   parseSettings,
-  clientSettings: (settings) => ({ maxHeight: settings.maxHeight }),
+  clientSettings: (settings) => ({ lines: settings.lines, maxHeight: settings.maxHeight }),
   async load(settings: AlertsSettings, ctx: WidgetContext): Promise<AlertsData> {
     const get = async (url: string): Promise<unknown> => (await ctx.fetch(url, { headers: { Accept: "application/geo+json" } })).json();
     // The extra zones are a bonus: a mistyped code or a failing zone request must never

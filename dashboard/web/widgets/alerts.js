@@ -3,8 +3,8 @@
 // fixed at the top, and under it what the National Weather Service says (what, where,
 // when, impacts, what to do). With no alerts it takes no space at all.
 //
-// The box is sized to show each alert's name with its what and where (never taller than
-// `maxHeight`). The rest of the details wait below: the text rests for a
+// The box shows each alert's name and the first few lines of its text (`lines`, four by
+// default; never taller than `maxHeight`). The rest waits below: the text rests for a
 // moment, slide up until their end is in view, rest again, and then the box fades to the
 // next alert (or back to the top when there is only one). The name never scrolls, so a
 // glance always says which alert this is.
@@ -181,7 +181,7 @@ export default class AlertsWidget extends OchreWidget {
             ${sections.map((s) =>
               s.label
                 ? html`<p class="label">${s.label}</p>
-                    <p class="text" data-label="${s.label.toLowerCase()}">${s.text}</p>`
+                    <p class="text">${s.text}</p>`
                 : html`<p class="text wide">${s.text}</p>`,
             )}
           </div>
@@ -205,17 +205,30 @@ export default class AlertsWidget extends OchreWidget {
   }
 
   /**
-   * Give each alert's details a window that ends exactly under its "where" (or its second
-   * part, when the text is not in the usual layout), so the box never cuts a line in half.
+   * Give each alert's details a window that ends exactly under its first few lines of
+   * text. The parts have gaps between them, so a fixed height would cut a line in half.
    * Call with nothing moving: positions are read from the text at rest.
    */
   #measure() {
+    const wanted = Number(this.settings.lines) > 0 ? Number(this.settings.lines) : 4;
     for (const section of this.root.querySelectorAll(".alert")) {
       const body = /** @type {HTMLElement} */ (section.querySelector(".body"));
       const track = /** @type {HTMLElement} */ (section.querySelector(".track"));
-      const texts = /** @type {HTMLElement[]} */ ([...section.querySelectorAll(".text")]);
-      const last = texts.find((t) => t.dataset.label === "where") ?? texts[1] ?? texts[0];
-      body.style.maxHeight = last ? `${last.getBoundingClientRect().bottom - track.getBoundingClientRect().top}px` : "";
+      let lines = 0;
+      let bottom = NaN;
+      for (const text of section.querySelectorAll(".area, .text")) {
+        const rect = text.getBoundingClientRect();
+        const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
+        const count = Math.max(1, Math.round(rect.height / lineHeight));
+        if (!(lineHeight > 0) || lines + count < wanted) {
+          lines += count;
+          bottom = rect.bottom;
+          continue;
+        }
+        bottom = rect.top + (wanted - lines) * lineHeight;
+        break;
+      }
+      body.style.maxHeight = Number.isNaN(bottom) ? "" : `${bottom - track.getBoundingClientRect().top}px`;
     }
   }
 

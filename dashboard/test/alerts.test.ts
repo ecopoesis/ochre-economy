@@ -11,11 +11,12 @@ const empty = read("nws-empty.json");
 const NOW = new Date("2026-12-17T23:23:38Z");
 
 test("settings: required, coerced and range-checked", () => {
-  assert.deepEqual(parseSettings({ latitude: "42.36", longitude: "-71.06" }), { latitude: 42.36, longitude: -71.06, zones: [], maxHeight: 20 });
-  assert.deepEqual(parseSettings({ latitude: 1, longitude: 2, zones: "pzz135, PZZ134", maxHeight: "12" }), {
+  assert.deepEqual(parseSettings({ latitude: "42.36", longitude: "-71.06" }), { latitude: 42.36, longitude: -71.06, zones: [], lines: 4, maxHeight: 20 });
+  assert.deepEqual(parseSettings({ latitude: 1, longitude: 2, zones: "pzz135, PZZ134", lines: "6", maxHeight: "12" }), {
     latitude: 1,
     longitude: 2,
     zones: ["PZZ135", "PZZ134"],
+    lines: 6,
     maxHeight: 12,
   });
   assert.throws(() => parseSettings({ latitude: 1, longitude: 2, maxHeight: 1 }), /maxHeight must be at least 4/);
@@ -181,7 +182,7 @@ test("provider: requests geo+json and returns normalised data", async () => {
   assert.deepEqual(data, { alerts: [] });
   assert.equal(headers?.Accept, "application/geo+json");
   assert.equal(provider.ttlSeconds, 120);
-  assert.deepEqual(provider.clientSettings?.(provider.parseSettings({ latitude: 1, longitude: 2, zones: "PZZ135", maxHeight: 30 })), { maxHeight: 30 });
+  assert.deepEqual(provider.clientSettings?.(provider.parseSettings({ latitude: 1, longitude: 2, zones: "PZZ135", maxHeight: 30 })), { lines: 4, maxHeight: 30 });
 });
 
 test("provider: with extra zones it asks for the point and the zones, and merges them", async () => {

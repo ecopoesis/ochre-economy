@@ -60,7 +60,7 @@ management page, reloads every page showing the dashboard.
 |---|---|---|
 | `calendar` | Agenda for the next days, blended from several iCal feeds | `days` (1–14, default 4); `feeds`: addresses separated by spaces or commas; `calendars`: list of `{ url, name, color }` for feeds that need their own name or accent colour |
 | `weather` | Current conditions and a daily forecast ([Open-Meteo](https://open-meteo.com)) | `latitude`, `longitude`; `units`: `imperial` or `metric`; `days` (1–7, default 5) |
-| `alerts` | Red box while a US National Weather Service alert is active, one alert at a time: its name with the what and where, then the rest of the text (when, impacts, advice) scrolling into view. Takes no space otherwise | `latitude`, `longitude`; `zones`: extra NWS zone codes, such as nearby waters, since marine warnings never cover a point on land; `maxHeight`: the tallest the box may be, in rem (default 20) |
+| `alerts` | Red box while a US National Weather Service alert is active, one alert at a time: its name and the first lines of the text (what, where, when, impacts, advice), the rest scrolling into view. Takes no space otherwise | `latitude`, `longitude`; `zones`: extra NWS zone codes, such as nearby waters, since marine warnings never cover a point on land; `lines`: lines of text on show before scrolling (default 4); `maxHeight`: the tallest the box may be, in rem (default 20) |
 | `photos` | Rotating full-screen photo with a crossfade | `directory`; `intervalSeconds` (default 60); `fadeSeconds` (default 3); `order`: `shuffle` or `name`; `dim`: 0–1 darkening for legibility |
 | `clock` | Time and date | `hour12` (default true) |
 
